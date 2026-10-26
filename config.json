@@ -1,0 +1,178 @@
+{
+  "show_name": "XRadio",
+  "listener_name": "Paul",
+  "target_minutes": 15,
+  "debate_minutes": 15,
+  "words_per_minute": 165,
+  "grok_model": "grok-4.7",
+  "ranking": "important",
+  "voice": {
+    "voice_id": "onwK4e9ZLuTAKqWW03F9",
+    "voice_name": "Daniel - Steady Broadcaster",
+    "model_id": "eleven_multilingual_v2",
+    "stability": 0.5,
+    "similarity_boost": 0.75,
+    "style": 0.0,
+    "speed": 1.12
+  },
+  "backup_voice": {
+    "engine": "grok",
+    "voice_id": "leo",
+    "voice_name": "Grok Leo (20% faster)",
+    "language": "en",
+    "speed": 1.2
+  },
+  "segments": [
+    {
+      "title": "Top headlines",
+      "words": 350,
+      "focus": "The most important world and US national news of the last 24 hours. Skip anything covered by the other segments (Russia/Ukraine, US/Iran, business, AI).",
+      "handles": [
+        "Reuters",
+        "AP",
+        "AFP",
+        "BBCWorld",
+        "BBCBreaking",
+        "NPR",
+        "axios",
+        "nytimes",
+        "washingtonpost",
+        "PBSNews",
+        "CBSNews",
+        "ABC"
+      ]
+    },
+    {
+      "title": "Russia and Ukraine",
+      "words": 300,
+      "focus": "The war and diplomacy between Russia and Ukraine: front-line changes, strikes, negotiations, aid. Always say who is making each claim, especially casualty or battlefield claims from either government.",
+      "handles": [
+        "KyivIndependent",
+        "KyivPost",
+        "TheStudyofWar",
+        "DefenceHQ",
+        "Reuters",
+        "AP",
+        "AFP",
+        "BBCWorld",
+        "ZelenskyyUa",
+        "KremlinRussia_E",
+        "mfa_russia"
+      ]
+    },
+    {
+      "title": "The US and Iran",
+      "words": 250,
+      "focus": "Relations, tensions, talks, sanctions and military activity between the United States and Iran, including Israel or Gulf events where they directly involve the US-Iran relationship. Attribute every claim.",
+      "handles": [
+        "Reuters",
+        "AP",
+        "AFP",
+        "StateDept",
+        "CENTCOM",
+        "WhiteHouse",
+        "DeptofWar",
+        "IRIMFA_EN",
+        "araghchi",
+        "AlMonitor",
+        "BBCWorld"
+      ]
+    },
+    {
+      "title": "Business",
+      "words": 300,
+      "focus": "Top business, markets and economy stories: big company news, earnings, deals, the Fed and interest rates, and how markets moved.",
+      "handles": [
+        "WSJ",
+        "business",
+        "markets",
+        "CNBC",
+        "ReutersBiz",
+        "FT",
+        "YahooFinance",
+        "economics",
+        "Barrons"
+      ]
+    },
+    {
+      "title": "Artificial intelligence",
+      "words": 300,
+      "focus": "The most notable AI news: model releases, company announcements, research results, and policy. Prefer announcements from the labs themselves over commentary.",
+      "handles": [
+        "OpenAI",
+        "AnthropicAI",
+        "xai",
+        "GoogleDeepMind",
+        "AIatMeta",
+        "MistralAI",
+        "sama",
+        "demishassabis",
+        "karpathy",
+        "ylecun",
+        "emollick",
+        "nvidia"
+      ]
+    }
+  ],
+  "transistor_show_id": "84867",
+  "debate_segments": [
+    {
+      "title": "Culture and society",
+      "words": 450,
+      "focus": "The social and cultural controversies people on X are fighting about today: free speech, religion, gender, race, education, crime and policing, immigration as a social issue, media and celebrities, viral incidents and outrage cycles."
+    },
+    {
+      "title": "Politics",
+      "words": 450,
+      "focus": "The hottest political arguments on X today: fights between parties, politicians and commentators, campaign controversies, policy battles, and arguments about the news media itself. Focus on what people are arguing about, not on reporting events."
+    },
+    {
+      "title": "Tech, AI and the internet",
+      "words": 350,
+      "focus": "Arguments about technology: AI risks and hype, AI and jobs or art, big tech companies and their leaders, social media and X itself, privacy and online culture."
+    },
+    {
+      "title": "Money and everyday life",
+      "words": 350,
+      "focus": "Arguments about the cost of living, housing, jobs and work culture, taxes, prices, generational fights over money, and viral personal-finance debates."
+    },
+    {
+      "title": "The wildcard",
+      "words": 250,
+      "focus": "The single most argued-about topic on X today that does not fit the other segments, however odd: a viral post, a sports or entertainment fight, a science or health dispute."
+    }
+  ],
+  "slideshow": true,
+  "public": {
+    "name": "PartyLine for X",
+    "base_url": "https://jpaulgrayson.github.io/partyline",
+    "days": 7,
+    "audio": true,
+    "drafts": 3,
+    "repo": "github-partyline:JPaulGrayson/partyline.git",
+    "include_tests": false
+  },
+  "culture_editions": [
+    "pm"
+  ],
+  "culture_minutes": 12,
+  "culture_voice": {
+    "engine": "grok",
+    "voice_id": "leo",
+    "voice_name": "Grok Leo (Part 3)",
+    "language": "en",
+    "speed": 1.2
+  },
+  "culture_segments": [
+    {
+      "title": "The main event",
+      "words": 1,
+      "focus": "The single most heated culture-war fight on X today."
+    },
+    {
+      "title": "The other front",
+      "words": 1,
+      "focus": "A different culture-war fight, on a different theme from the main event, that is also drawing heated replies today."
+    }
+  ]
+}

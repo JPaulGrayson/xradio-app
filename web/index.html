@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Tailscale Funnel strips /xradio before the server sees it, so links can't rely on the typed address. -->
+<base href="/xradio/">
+<title>XRadio</title>
+<style>
+:root {
+  --bg: #0b0f14;
+  --panel: rgba(11, 15, 20, 0.82);
+  --text: #eef2f6;
+  --muted: #9aa7b4;
+  --accent: #3b82f6;
+  --line: #26313d;
+  --confirmed: #34d399;
+  --disputed: #f87171;
+  --divided: #fbbf24;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+  font: 20px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+
+#app { position: fixed; inset: 0; display: grid; grid-template-rows: 1fr auto; }
+
+/* The picture area: a blurred copy fills the space, the photo itself is never cropped. */
+#stage { position: relative; overflow: hidden; background: #000; }
+.layer { position: absolute; inset: 0; opacity: 0; transition: opacity 1.2s ease; }
+.layer.on { opacity: 1; }
+.layer .blur { position: absolute; inset: -40px; background-size: cover; background-position: center;
+  filter: blur(36px) brightness(0.45); }
+.layer img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+
+/* A story with no pictures gets a headline card instead. */
+#card { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center;
+  padding: 6vh 7vw; background: radial-gradient(circle at 30% 30%, #17324f, #0b0f14 70%);
+  opacity: 0; transition: opacity 1.2s ease; }
+#card.on { opacity: 1; }
+#card .seg { color: var(--accent); text-transform: uppercase; letter-spacing: .12em; font-size: 22px; font-weight: 700; }
+#card .head { font-size: clamp(34px, 5vw, 64px); font-weight: 700; line-height: 1.15; margin-top: 14px; }
+
+#top { position: absolute; top: 0; left: 0; right: 0; padding: 14px 22px; display: flex; gap: 16px;
+  align-items: center; background: linear-gradient(var(--panel), transparent); font-size: 18px; color: var(--muted); }
+#top b { color: var(--text); letter-spacing: .03em; }
+
+#caption { position: absolute; left: 0; right: 0; bottom: 0; padding: 60px 26px 18px;
+  background: linear-gradient(transparent, var(--panel) 45%); }
+#caption .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+#caption .seg { color: var(--accent); text-transform: uppercase; letter-spacing: .1em; font-size: 17px; font-weight: 700; }
+.tag { font-size: 15px; padding: 3px 10px; border-radius: 99px; border: 1px solid currentColor; }
+.tag.confirmed { color: var(--confirmed); } .tag.disputed { color: var(--disputed); } .tag.divided, .tag.single { color: var(--divided); }
+#caption .head { font-size: clamp(24px, 2.6vw, 38px); font-weight: 700; line-height: 1.2; margin-top: 6px;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+#caption .credit { color: var(--muted); font-size: 16px; margin-top: 6px; min-height: 1.3em; }
+
+/* Controls: big targets for the car screen. */
+#bar { display: grid; grid-template-columns: auto auto auto 1fr auto; gap: 14px; align-items: center;
+  padding: 12px 18px; background: #0f151c; border-top: 1px solid var(--line); }
+.btn { width: 76px; height: 76px; border-radius: 18px; background: #18212b; display: grid; place-items: center; }
+.btn:active { background: #223041; }
+.btn svg { width: 38px; height: 38px; fill: currentColor; }
+#play { width: 92px; height: 92px; border-radius: 50%; background: var(--accent); }
+#play svg { width: 46px; height: 46px; }
+#progress { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+#track { position: relative; height: 34px; cursor: pointer; }
+#track .rail { position: absolute; left: 0; right: 0; top: 13px; height: 8px; border-radius: 4px; background: #26313d; }
+#track .fill { position: absolute; left: 0; top: 13px; height: 8px; border-radius: 4px; background: var(--accent); width: 0; }
+#track .tick { position: absolute; top: 9px; width: 2px; height: 16px; background: #4b5a69; }
+#times { display: flex; justify-content: space-between; color: var(--muted); font-size: 17px; font-variant-numeric: tabular-nums; }
+#times .now { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 12px; }
+#showsBtn { height: 76px; padding: 0 24px; border-radius: 18px; background: #18212b; font-weight: 600; }
+
+/* Show list. */
+#drawer { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; }
+#drawer.open { display: block; }
+#drawer .panel { position: absolute; right: 0; top: 0; bottom: 0; width: min(560px, 92vw); background: #0f151c;
+  border-left: 1px solid var(--line); overflow-y: auto; padding: 18px; }
+#drawer h2 { margin: 6px 6px 16px; font-size: 26px; }
+.show { display: block; width: 100%; text-align: left; padding: 18px; border-radius: 14px; margin-bottom: 8px; background: #151d26; }
+.show.current { outline: 3px solid var(--accent); }
+a.show { color: inherit; text-decoration: none; margin-top: 20px; border: 1px dashed var(--line); }
+.show .t { font-weight: 700; } .show .d { color: var(--muted); font-size: 17px; margin-top: 4px; }
+
+#message { position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+  text-align: center; padding: 8vw; font-size: 26px; color: var(--muted); }
+#message.on { display: flex; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <div class="layer" id="layerA"><div class="blur"></div><img alt=""></div>
+    <div class="layer" id="layerB"><div class="blur"></div><img alt=""></div>
+    <div id="card"><div class="seg"></div><div class="head"></div></div>
+    <div id="top"><b>XRadio</b><span id="showTitle"></span></div>
+    <div id="caption">
+      <div class="row"><span class="seg" id="seg"></span><span class="tag" id="tag" hidden></span></div>
+      <div class="head" id="head"></div>
+      <div class="credit" id="credit"></div>
+    </div>
+    <div id="message"></div>
+  </div>
+  <div id="bar">
+    <button class="btn" id="prev" aria-label="Previous story"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9.5 12z"/></svg></button>
+    <button class="btn" id="play" aria-label="Play"><svg viewBox="0 0 24 24"><path id="playIcon" d="M8 5v14l11-7z"/></svg></button>
+    <button class="btn" id="next" aria-label="Next story"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l10.5-7z"/></svg></button>
+    <div id="progress">
+      <div id="track"><div class="rail"></div><div class="fill" id="fill"></div></div>
+      <div id="times"><span class="now" id="storyLabel"></span><span id="clock">0:00 / 0:00</span></div>
+    </div>
+    <button id="showsBtn">Shows</button>
+  </div>
+</div>
+<div id="drawer"><div class="panel"><h2>Shows</h2><div id="list"></div>
+  <a class="show" href="posts"><div class="t">Suggested posts for X</div><div class="d">Quote posts for people featured in recent shows</div></a>
+</div></div>
+<audio id="audio" preload="metadata"></audio>
+
+<script>
+"use strict";
+const MIN_SLIDE = 8;          // seconds each photo stays up, at least
+const $ = id => document.getElementById(id);
+const audio = $("audio");
+let shows = [], current = -1, story = null, slideKey = "", front = $("layerA"), back = $("layerB");
+
+function store(key, value) {  // remembered positions are a convenience; the page works without them
+  try { value === undefined ? localStorage.removeItem(key) : localStorage.setItem(key, value); } catch (e) {}
+}
+function recall(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+
+function clock(s) {
+  s = Math.max(0, Math.floor(s || 0));
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
+
+function message(text) { $("message").textContent = text; $("message").classList.toggle("on", !!text); }
+
+async function load() {
+  let res;
+  try { res = await fetch("api/shows", { cache: "no-store" }); }
+  catch (e) { return message("Can't reach XRadio right now. Check the car's connection, then reload."); }
+  if (res.status === 401) return location.reload();
+  shows = await res.json();
+  if (!shows.length) return message("No slideshow shows yet. The next show (7 AM or 4 PM) will have one.");
+  renderList();
+  choose(0, false);
+}
+
+function renderList() {
+  $("list").innerHTML = "";
+  shows.forEach((s, i) => {
+    const b = document.createElement("button");
+    b.className = "show" + (i === current ? " current" : "");
+    b.innerHTML = '<div class="t"></div><div class="d"></div>';
+    b.querySelector(".t").textContent = s.title;
+    const pics = s.stories.reduce((n, st) => n + st.slides.length, 0);
+    b.querySelector(".d").textContent = clock(s.duration) + " · " + (s.stories.length - 1) + " stories · " + pics + " photos";
+    b.onclick = () => { $("drawer").classList.remove("open"); choose(i, true); };
+    $("list").appendChild(b);
+  });
+}
+
+function choose(i, play) {
+  current = i;
+  const s = shows[i];
+  $("showTitle").textContent = s.title;
+  audio.src = "media/" + encodeURIComponent(s.audio);
+  story = null; slideKey = "";
+  const saved = parseFloat(recall("pos:" + s.id));
+  audio.addEventListener("loadedmetadata", () => {
+    if (saved > 5 && saved < (audio.duration || s.duration) - 15) audio.currentTime = saved;
+    drawTicks(); update();
+  }, { once: true });
+  renderList(); update();
+  if (play) audio.play().catch(() => {});
+}
+
+function drawTicks() {
+  $("track").querySelectorAll(".tick").forEach(t => t.remove());
+  const s = shows[current], total = audio.duration || s.duration;
+  s.stories.forEach(st => {
+    if (!st.n) return;
+    const t = document.createElement("div");
+    t.className = "tick"; t.style.left = (100 * st.start / total) + "%";
+    $("track").appendChild(t);
+  });
+}
+
+function storyAt(t) {
+  const list = shows[current].stories;
+  let found = list[0];
+  for (const st of list) if (st.start <= t + 0.05) found = st;
+  return found;
+}
+
+function slideFor(st, t) {
+  if (!st.slides.length) return null;
+  const span = Math.max(1, st.end - st.start);
+  const per = Math.max(MIN_SLIDE, span / st.slides.length);
+  return st.slides[Math.floor(Math.max(0, t - st.start) / per) % st.slides.length];
+}
+
+function credibilityTag(c) {
+  const k = (c || "").toLowerCase();
+  return k.includes("disputed") ? "disputed" : k.includes("divided") ? "divided" : k.includes("single") ? "single" : k.includes("confirmed") ? "confirmed" : "";
+}
+
+function showSlide(st, slide) {
+  const key = st.n + "|" + (slide ? slide.src : "card");
+  if (key === slideKey) return;
+  slideKey = key;
+  if (!slide) {
+    $("card").querySelector(".seg").textContent = st.segment || "XRadio";
+    $("card").querySelector(".head").textContent = st.headline;
+    $("card").classList.add("on"); front.classList.remove("on");
+    $("caption").hidden = true;  // the card already shows the headline
+    return;
+  }
+  const src = "media/" + slide.src.split("/").map(encodeURIComponent).join("/");
+  const img = back.querySelector("img");
+  img.onload = () => {
+    back.querySelector(".blur").style.backgroundImage = 'url("' + src + '")';
+    back.classList.add("on"); front.classList.remove("on"); $("card").classList.remove("on");
+    [front, back] = [back, front];
+    $("credit").textContent = slide.credit ? "Photo: " + slide.credit + " on X" : "";
+    $("caption").hidden = false;
+  };
+  img.onerror = () => { slideKey = ""; };
+  img.src = src;
+}
+
+function preload(st, t) {  // fetch the next couple of photos before they're needed
+  const s = shows[current], i = s.stories.indexOf(st);
+  [slideFor(st, t + MIN_SLIDE * 1.5), (s.stories[i + 1] || {}).slides?.[0]].forEach(sl => {
+    if (sl) new Image().src = "media/" + sl.src.split("/").map(encodeURIComponent).join("/");
+  });
+}
+
+function update() {
+  if (current < 0) return;
+  const s = shows[current], t = audio.currentTime || 0, total = audio.duration || s.duration;
+  const st = storyAt(t);
+  if (st !== story) {
+    story = st;
+    $("seg").textContent = st.n ? st.segment : "";
+    $("head").textContent = st.n ? st.headline : s.title;
+    const tag = credibilityTag(st.credibility);
+    $("tag").hidden = !tag || !st.n; $("tag").className = "tag " + tag; $("tag").textContent = st.credibility;
+    const n = s.stories.filter(x => x.n).indexOf(st) + 1;
+    $("storyLabel").textContent = st.n ? "Story " + n + " of " + (s.stories.length - (s.stories[0].n ? 0 : 1)) : "Opening";
+    if ("mediaSession" in navigator) {
+      navigator.mediaSession.metadata = new MediaMetadata({ title: st.n ? st.headline : s.title, artist: "XRadio", album: s.title });
+    }
+  }
+  showSlide(st, slideFor(st, t));
+  preload(st, t);
+  $("fill").style.width = (100 * t / total) + "%";
+  $("clock").textContent = clock(t) + " / " + clock(total);
+}
+
+function jump(dir) {
+  const list = shows[current].stories, t = audio.currentTime;
+  const i = list.indexOf(storyAt(t));
+  // "Previous" restarts the current story unless it only just began.
+  const target = dir < 0 ? (t - list[i].start > 4 ? list[i] : list[Math.max(0, i - 1)]) : list[i + 1];
+  if (target) audio.currentTime = target.start + 0.01;
+  else if (dir > 0 && current + 1 < shows.length) choose(current + 1, !audio.paused);
+  update();
+}
+
+function setPlaying(on) {
+  $("playIcon").setAttribute("d", on ? "M6 5h4v14H6zM14 5h4v14h-4z" : "M8 5v14l11-7z");
+  $("play").setAttribute("aria-label", on ? "Pause" : "Play");
+}
+
+$("play").onclick = () => audio.paused ? audio.play().catch(() => {}) : audio.pause();
+$("prev").onclick = () => jump(-1);
+$("next").onclick = () => jump(1);
+$("showsBtn").onclick = () => $("drawer").classList.add("open");
+$("drawer").onclick = e => { if (e.target.id === "drawer") $("drawer").classList.remove("open"); };
+$("track").onclick = e => {
+  const r = $("track").getBoundingClientRect(), total = audio.duration || shows[current].duration;
+  audio.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * total; update();
+};
+audio.addEventListener("play", () => setPlaying(true));
+audio.addEventListener("pause", () => setPlaying(false));
+audio.addEventListener("timeupdate", update);
+audio.addEventListener("ended", () => {
+  const s = shows[current]; store("pos:" + s.id);
+  const next = shows[current + 1];
+  // Each part runs straight into the next part of the same edition.
+  const edition = id => id.replace(/-(important|debate|culture)$/, "");
+  if (next && edition(next.id) === edition(s.id)) choose(current + 1, true);
+});
+setInterval(() => { if (current >= 0 && !audio.paused) store("pos:" + shows[current].id, String(audio.currentTime)); }, 5000);
+if ("mediaSession" in navigator) {
+  navigator.mediaSession.setActionHandler("play", () => audio.play());
+  navigator.mediaSession.setActionHandler("pause", () => audio.pause());
+  navigator.mediaSession.setActionHandler("nexttrack", () => jump(1));
+  navigator.mediaSession.setActionHandler("previoustrack", () => jump(-1));
+}
+load();
+</script>
+</body>
+</html>
