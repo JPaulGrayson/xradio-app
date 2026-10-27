@@ -1,8 +1,8 @@
 {
   "show_name": "XRadio",
   "listener_name": "Paul",
-  "target_minutes": 15,
-  "debate_minutes": 15,
+  "target_minutes": 12,
+  "debate_minutes": 12,
   "words_per_minute": 165,
   "grok_model": "grok-4.7",
   "ranking": "important",
@@ -173,6 +173,11 @@
       "title": "The other front",
       "words": 1,
       "focus": "A different culture-war fight, on a different theme from the main event, that is also drawing heated replies today."
+    },
+    {
+      "title": "The third front",
+      "words": 1,
+      "focus": "A third culture-war fight, on a theme different from both earlier segments, that is also drawing heated replies today."
     }
   ]
 }
