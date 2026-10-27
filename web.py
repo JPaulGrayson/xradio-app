@@ -20,10 +20,9 @@ import sys
 import time
 import urllib.parse
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-EPISODES = os.path.join(HERE, "episodes")
+from common import ENV, EPISODES, HERE, PROGRAM, read_env, split_episode
+
 PAGE = os.path.join(HERE, "web", "index.html")
-ENV = os.path.join(HERE, ".env")
 # Tailscale Funnel publishes the page under this path and strips it before passing requests on; the pages
 # pin their links to it with <base href="/xradio/">. Requests that still carry it (local testing) work too.
 PREFIX = "/xradio"
@@ -33,18 +32,6 @@ TYPES = {".mp3": "audio/mpeg", ".jpg": "image/jpeg", ".png": "image/png", ".json
 
 
 # ---------- passcode ----------
-
-def read_env():
-    env = {}
-    if os.path.exists(ENV):
-        with open(ENV) as f:
-            for line in f:
-                line = line.strip()
-                if line and not line.startswith("#") and "=" in line:
-                    k, v = line.split("=", 1)
-                    env[k.strip()] = v.strip()
-    return env
-
 
 def set_env(values):
     """Replace or add NAME=value lines in .env, keeping everything else as it is."""
@@ -189,7 +176,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         Handler.failures = [t for t in Handler.failures if now - t < 600]
         if len(Handler.failures) >= 10:
             return self.send(429, LOGIN % "Too many tries. Wait ten minutes.")
-        length = min(int(self.headers.get("Content-Length") or 0), 4096)
+        try:
+            length = min(int(self.headers.get("Content-Length") or 0), 4096)
+        except ValueError:
+            length = 0
         form = urllib.parse.parse_qs(self.rfile.read(length).decode(errors="replace"))
         passcode = (form.get("passcode") or [""])[0].strip()
         salt, _, want = self.server.passcode.partition("$")
@@ -213,12 +203,14 @@ def list_shows():
                 show = json.load(f)
         except (OSError, ValueError):
             continue
+        sid = name[:-len(".slides.json")]
         if os.path.exists(os.path.join(EPISODES, show.get("audio", ""))):
-            shows.append(dict(show, id=name[:-len(".slides.json")]))
-    # Newest edition (same date and am/pm) first; within one, Part 1, then Part 2, then Part 3.
-    order = {"important": 0, "debate": 1, "culture": 2}
-    shows.sort(key=lambda s: order.get(s["id"].rsplit("-", 1)[1], 3))
-    shows.sort(key=lambda s: s["id"].rsplit("-", 1)[0], reverse=True)
+            # "edition" (date and am/pm) lets the page play one part straight into the next.
+            eid, _, _, ranking = split_episode(sid) or (sid, "", "", "")
+            shows.append(dict(show, id=sid, edition=eid, ranking=ranking))
+    # Newest edition first; within one, the program's order (Part 1, then 2, then 3).
+    shows.sort(key=lambda s: PROGRAM.index(s["ranking"]) if s["ranking"] in PROGRAM else len(PROGRAM))
+    shows.sort(key=lambda s: s["edition"], reverse=True)
     return shows
 
 
@@ -284,7 +276,7 @@ def main():
         return cmd_passcode()
     if args and args[0] in ("-h", "--help", "help"):
         return print(__doc__)
-    env = read_env()
+    env = dict(read_env())
     if not env.get("XRADIO_WEB_PASSCODE") or not env.get("XRADIO_WEB_SECRET"):
         sys.exit("No passcode yet. Run: python3 web.py passcode")
     port = int(args[0]) if args else 8766

@@ -60,7 +60,8 @@ https://spark-657e.tail01f98a.ts.net/xradio/ (Funnel strips `/xradio`; the pages
 `public.py` makes a public page for each edition (both parts' audio, every story with its rating,
 fact-check line and the original posts embedded the way X provides) and publishes the last 7 days
 to GitHub Pages: https://jpaulgrayson.github.io/partyline/ (repo JPaulGrayson/partyline; the Spark
-pushes with its own deploy key, host alias `github-partyline`). `python3 xradio.py program` runs
+pushes with its own deploy key, host alias `github-partyline`). Each publish replaces the branch with one
+commit, but Git keeps `site-repo.git/` between runs so it uploads only the new shows, not the whole week. `python3 xradio.py program` runs
 this after each show, then drafts up to 3 quote posts for people featured in it.
 
 ```
@@ -71,6 +72,22 @@ python3 public.py drafts xradio-DATE-am      # suggested quote posts for one edi
 The drafts appear on the private page's "Suggested posts" screen (`/xradio/posts`). Paul posts them
 by hand: X's automation rules don't allow automated replies or mentions to people who haven't opted in.
 Settings: "public" in `config.json`.
+
+## The code
+
+| File | What it does |
+| --- | --- |
+| `xradio.py` | the commands, and how each part's script is researched, assembled and voiced |
+| `prompts.py` | everything Grok is asked: house style, credibility labels, each part's prompt |
+| `voice.py` | ElevenLabs and Grok voices, MP3 joining and story timing |
+| `slides.py` | photos for the slideshow, from X's embed service (and ffmpeg for video stills) |
+| `public.py` | PartyLine for X pages and suggested posts |
+| `web.py`, `web/index.html` | the passcode-protected car page |
+| `transistor.py` | podcast upload |
+| `common.py` | folders, settings, keys, network retries, Grok, edition names |
+| `tests.py` | `python3 tests.py`: runs a whole fake program (no keys, no cost) plus unit tests |
+
+The code is in a local Git repository on the Mac (`git log` shows its history); the Spark gets a copy.
 
 ## Customize
 

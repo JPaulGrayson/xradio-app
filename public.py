@@ -5,24 +5,31 @@
   python3 public.py publish    build, then upload site/ to GitHub Pages (replaces what's there)
   python3 public.py drafts ID  draft quote posts for one edition (e.g. xradio-2026-10-26-am) into episodes/
 
-Each edition (one date and am/pm) gets one page: both parts' audio, and for every story its headline,
+Each edition (one date and am/pm) gets one page: every part's audio, and for every story its headline,
 rating, fact-check line and the original posts, embedded the way X provides for showing posts on other
 sites (no copied photos). "Play this story" jumps the audio to where the story starts.
 Settings: "public" in config.json. Uses only the Python standard library.
 """
+import concurrent.futures
 import datetime as dt
 import html
 import json
 import os
-import re
 import shutil
+import subprocess
 import sys
 
-import xradio as x
+import common as c
+import slides
+from prompts import RANKINGS
 
-SITE = os.path.join(x.HERE, "site")
-PARTS = (("important", "Part 1: Top Stories"), ("debate", "Part 2: The Debate"), ("culture", "Part 3: Culture Wars"))
+SITE = os.path.join(c.HERE, "site")
+# The publishing repository, kept between runs: Git then uploads only files GitHub doesn't have yet
+# (the new shows), not the whole week's audio every time.
+REPO = os.path.join(c.HERE, "site-repo.git")
+PARTS = tuple((r, RANKINGS[r]["label"]) for r in c.PROGRAM)
 EMBEDS_PER_STORY = 2
+LOOKUPS_PER_STORY = EMBEDS_PER_STORY + 2  # a spare or two, for posts that are gone
 
 
 def public_cfg(cfg):
@@ -32,17 +39,20 @@ def public_cfg(cfg):
 
 
 def editions(days):
-    """{edition id: {"important": base path, "debate": base path}} for recent episodes with slideshows."""
+    """{edition id: {ranking: base path}} for recent episodes of the program that have slideshows."""
     found = {}
     cutoff = (dt.date.today() - dt.timedelta(days=days)).isoformat()
-    for name in os.listdir(x.EPISODES):
-        m = re.match(r"((?:xradio|test)-(\d{4}-\d\d-\d\d)-[a-z]+)-(important|debate|culture)\.slides\.json$", name)
-        if m and m.group(2) >= cutoff:
-            found.setdefault(m.group(1), {})[m.group(3)] = os.path.join(x.EPISODES, name[:-len(".slides.json")])
+    for name in os.listdir(c.EPISODES):
+        if name.endswith(".slides.json"):
+            base = name[:-len(".slides.json")]
+            eid, day, _, ranking = c.split_episode(base) or (None, "", "", "")
+            if ranking in c.PROGRAM and day >= cutoff:
+                found.setdefault(eid, {})[ranking] = os.path.join(c.EPISODES, base)
     return found
 
 
 def load_part(base):
+    """A part's slideshow (story times) and its stories list; story n is stories[n - 1]."""
     with open(base + ".slides.json") as f:
         show = json.load(f)
     stories = []
@@ -52,31 +62,32 @@ def load_part(base):
     return show, stories
 
 
+def part_stories(base):
+    """[(slideshow item, story)] for each story of a part, leaving out the opening."""
+    show, stories = load_part(base)
+    return show, [(item, stories[item["n"] - 1] if item["n"] <= len(stories) else {})
+                  for item in show["stories"] if item["n"]]
+
+
 def story_posts(item, story):
     """The posts behind a story, most relevant first: the ones the researcher listed, then the photos' posts."""
-    ids = []
-    for link in (story.get("posts") or []) + [s.get("post", "") for s in item.get("slides", [])]:
-        m = x.POST_ID_RE.search(str(link))
-        if m and m.group(1) not in ids:
-            ids.append(m.group(1))
-    return ids
-
-
-_posts = {}
+    return slides.post_ids((story.get("posts") or []) + [s.get("post", "") for s in item.get("slides", [])])
 
 
 def post_info(pid):
     """Author, text and date of a public post (None if it's gone or marked sensitive), from X's embed service."""
-    if pid not in _posts:
-        try:
-            code, d = x.try_get(x.EMBED_URL % pid, x.BROWSER)
-        except ValueError:
-            code, d = 0, {}
-        user = d.get("user") or {}
-        ok = code == 200 and d.get("__typename") == "Tweet" and user and not d.get("possibly_sensitive")
-        _posts[pid] = {"id": pid, "name": user.get("name", ""), "handle": user.get("screen_name", ""),
-                       "text": d.get("text", ""), "date": d.get("created_at", "")} if ok else None
-    return _posts[pid]
+    d = slides.post_data(pid)
+    user = (d or {}).get("user") or {}
+    if not d or not user or d.get("possibly_sensitive"):
+        return None
+    return {"id": pid, "name": user.get("name", ""), "handle": user.get("screen_name", ""),
+            "text": d.get("text", ""), "date": d.get("created_at", "")}
+
+
+def look_up(pids):
+    """Fetch many posts at once (each is then remembered for the rest of the run)."""
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        list(pool.map(slides.post_data, dict.fromkeys(pids)))
 
 
 def render_embed(p):
@@ -92,9 +103,9 @@ def render_embed(p):
 
 
 def edition_title(eid):
-    m = re.search(r"(\d{4}-\d\d-\d\d)-([a-z]+)$", eid)
-    day = dt.date.fromisoformat(m.group(1)).strftime("%A, %B %-d, %Y")
-    return "%s · %s edition" % (day, "Morning" if m.group(2) == "am" else "Afternoon")
+    day, half = eid[-13:-3], eid[-2:]  # xradio-YYYY-MM-DD-am
+    return "%s · %s edition" % (dt.date.fromisoformat(day).strftime("%A, %B %-d, %Y"),
+                                "Morning" if half == "am" else "Afternoon")
 
 
 def clock(secs):
@@ -108,7 +119,7 @@ def render_story(part_no, item, story):
     cred = item.get("credibility", "")
     kind = ("disputed" if "disputed" in cred else "divided" if "divided" in cred else
             "single" if "single" in cred else "confirmed" if "confirmed" in cred else "")
-    found = [p for p in map(post_info, story_posts(item, story)[:EMBEDS_PER_STORY + 2]) if p]
+    found = [p for p in map(post_info, story_posts(item, story)[:LOOKUPS_PER_STORY]) if p]
     embeds = "".join(render_embed(p) for p in found[:EMBEDS_PER_STORY])
     check = story.get("check", "")
     return """<article class="story" id="%s" data-part="%d" data-start="%.2f" data-end="%.2f">
@@ -126,14 +137,13 @@ def build_page(pub, eid, parts, folder):
         base = parts.get(ranking)
         if not base:
             continue
-        show, stories = load_part(base)
+        _, stories = part_stories(base)
         audio = ""
         if pub["audio"]:
             name = "part%d.mp3" % part_no
-            shutil.copyfile(base + ".mp3", os.path.join(folder, name))
+            link_or_copy(base + ".mp3", os.path.join(folder, name))
             audio = '<audio id="audio%d" controls preload="none" src="%s"></audio>' % (part_no, name)
-        cards = "\n".join(render_story(part_no, item, stories[item["n"] - 1] if item["n"] <= len(stories) else {})
-                          for item in show["stories"] if item["n"])
+        cards = "\n".join(render_story(part_no, item, story) for item, story in stories)
         sections.append('<section class="part" id="part%d"><h2>%s</h2>%s\n%s</section>'
                         % (part_no, e(label), audio, cards))
     title = edition_title(eid)
@@ -142,16 +152,25 @@ def build_page(pub, eid, parts, folder):
                             desc=e("Today's news and debates from X, read aloud, with the original posts.")))
 
 
+def link_or_copy(src, dst):
+    """The site's audio is the episodes' own files, hard-linked where the disk allows (no extra space)."""
+    try:
+        os.link(src, dst)
+    except OSError:
+        shutil.copyfile(src, dst)
+
+
 def cmd_build():
-    pub = public_cfg(x.load_config())
-    eds = editions(pub["days"])
+    pub = public_cfg(c.load_config())
+    eds = {eid: parts for eid, parts in editions(pub["days"]).items()
+           if pub.get("include_tests") or not eid.startswith("test-")}
+    look_up(pid for parts in eds.values() for base in parts.values()
+            for item, story in part_stories(base)[1] for pid in story_posts(item, story)[:LOOKUPS_PER_STORY])
     tmp = SITE + ".new"
     shutil.rmtree(tmp, ignore_errors=True)
     os.makedirs(tmp)
     rows = []
     for eid in sorted(eds, reverse=True):
-        if eid.startswith("test-") and not pub.get("include_tests"):
-            continue
         folder = os.path.join(tmp, "e", eid.replace("xradio-", ""))
         os.makedirs(folder)
         build_page(pub, eid, eds[eid], folder)
@@ -165,23 +184,41 @@ def cmd_build():
     print("Built %s: %d editions" % (SITE, len(rows)))
 
 
+def git(*args, capture=False):
+    cmd = ["git", "--git-dir", REPO, "--work-tree", SITE, "-c", "user.name=XRadio publisher",
+           "-c", "user.email=xradio-publisher@users.noreply.github.com"] + list(args)
+    done = subprocess.run(cmd, check=True, timeout=900, stdout=subprocess.PIPE if capture else None, text=True)
+    return (done.stdout or "").strip()
+
+
 def cmd_publish():
-    """Build, then replace the GitHub Pages branch with site/ as a single fresh commit, so the
-    repository only ever holds the last few days (old audio doesn't pile up in its history)."""
-    pub = public_cfg(x.load_config())
+    """Build, then replace the GitHub Pages branch with site/ as a single commit with no history, so the
+    repository only ever holds the last few days (old audio doesn't pile up there)."""
+    pub = public_cfg(c.load_config())
     if not pub.get("repo"):
         sys.exit('No "repo" under "public" in config.json.')
     cmd_build()
-    work = SITE + ".git"
-    shutil.rmtree(work, ignore_errors=True)
-    shutil.copytree(SITE, work)
-    git = ["git", "-C", work, "-c", "user.name=XRadio publisher", "-c", "user.email=xradio-publisher@users.noreply.github.com"]
+    if not os.path.isdir(REPO):
+        git("init", "-q", "-b", "main")
+    git("add", "-A")
+    tree = git("write-tree", capture=True)
+    if has_main() and tree == git("rev-parse", "main^{tree}", capture=True):
+        print("Nothing new to publish")
+        return
     stamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
-    for args in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "Shows as of %s" % stamp],
-                 ["push", "-q", "-f", pub["repo"], "main"]):
-        x.subprocess.run(git + args, check=True, timeout=600)
-    shutil.rmtree(work, ignore_errors=True)
+    commit = git("commit-tree", tree, "-m", "Shows as of %s" % stamp, capture=True)
+    git("update-ref", "refs/heads/main", commit)
+    # Git sends only what GitHub lacks: it compares against GitHub's current commit, the one made last time.
+    git("push", "-q", "-f", pub["repo"], "main")
+    # Forget older commits and the files only they used.
+    git("reflog", "expire", "--expire=now", "--all")
+    git("gc", "-q", "--prune=now")
     print("Published to %s" % (pub["base_url"] or pub["repo"]))
+
+
+def has_main():
+    return subprocess.run(["git", "--git-dir", REPO, "rev-parse", "-q", "--verify", "main"],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 
 
 DRAFT_PROMPT = """You help the host of {name}, a show that reads the day's news and debates from X aloud and \
@@ -206,7 +243,7 @@ Reply with only a JSON object in a ```json fenced block:
 
 
 def cmd_drafts(eid):
-    cfg = x.load_config()
+    cfg = c.load_config()
     pub = public_cfg(cfg)
     eds = editions(pub["days"])
     if eid not in eds:
@@ -215,24 +252,17 @@ def cmd_drafts(eid):
     for part_no, (ranking, label) in enumerate(PARTS, 1):
         if ranking not in eds[eid]:
             continue
-        show, stories = load_part(eds[eid][ranking])
-        for item in show["stories"]:
-            if not item["n"]:
-                continue
-            story = stories[item["n"] - 1] if item["n"] <= len(stories) else {}
+        for item, story in part_stories(eds[eid][ranking])[1]:
             link = "%s/e/%s/#p%d-s%d" % (pub["base_url"], eid.replace("xradio-", ""), part_no, item["n"])
             lines.append("[%s] %s\n  story link: %s" % (label, item["headline"], link))
-            for pid in story_posts(item, story)[:4]:
-                code, d = x.try_get(x.EMBED_URL % pid, x.BROWSER)
-                user = (d.get("user") or {}) if code == 200 else {}
-                if user:
-                    lines.append("  post: https://x.com/%s/status/%s by %s (@%s)"
-                                 % (user.get("screen_name"), pid, user.get("name"), user.get("screen_name")))
-    text, _, _ = x.grok(cfg, DRAFT_PROMPT.format(name=pub["name"], count=pub.get("drafts", 3), stories="\n".join(lines)))
-    drafts = (x.parse_json_block(text) or {}).get("drafts", [])
-    with open(os.path.join(x.EPISODES, eid + ".drafts.json"), "w") as f:  # for the Posts page in web.py
-        json.dump({"edition": edition_title(eid), "drafts": drafts}, f, indent=1)
-    out = os.path.join(x.EPISODES, eid + ".drafts.md")
+            for p in filter(None, map(post_info, story_posts(item, story)[:4])):
+                lines.append("  post: https://x.com/%s/status/%s by %s (@%s)" % (p["handle"], p["id"], p["name"], p["handle"]))
+    text, _, _ = c.grok(cfg, DRAFT_PROMPT.format(name=pub["name"], count=pub.get("drafts", 3), stories="\n".join(lines)))
+    drafts = (c.parse_json_block(text) or {}).get("drafts", [])
+    drafts = [d for d in drafts if isinstance(d, dict)]
+    c.write_json(os.path.join(c.EPISODES, eid + ".drafts.json"),  # for the Posts page in web.py
+                 {"edition": edition_title(eid), "drafts": drafts})
+    out = os.path.join(c.EPISODES, eid + ".drafts.md")
     with open(out, "w") as f:
         f.write("# Suggested quote posts: %s\n\nPost these by hand, if you like them: open the post, choose "
                 "Quote, paste the text.\n\n" % edition_title(eid))
@@ -355,7 +385,7 @@ a {{ display: block; padding: 16px; border-radius: 12px; background: #121922; bo
 
 
 def main():
-    x.load_env()
+    c.load_env()
     args = sys.argv[1:]
     if args[:1] == ["build"]:
         cmd_build()

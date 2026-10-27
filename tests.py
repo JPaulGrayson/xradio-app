@@ -1,0 +1,276 @@
+#!/usr/bin/env python3
+"""XRadio's tests: python3 tests.py
+
+They use no API keys and spend nothing: Grok, the voices and X's embed service are replaced by stand-ins,
+and episodes are written to a temporary folder."""
+import datetime as dt
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.request
+from contextlib import redirect_stdout
+from unittest import mock
+
+import common
+import public
+import slides
+import voice
+import web
+import xradio
+
+
+def mp3_frame(padding=0):
+    """One silent MPEG1 Layer III frame, 128 kbps, 44.1 kHz (417 or 418 bytes, 1152 samples)."""
+    header = (0x7FF << 21) | (3 << 19) | (1 << 17) | (1 << 16) | (9 << 12) | (0 << 10) | (padding << 9)
+    length = 144 * 128000 // 44100 + padding
+    return header.to_bytes(4, "big") + bytes(length - 4)
+
+
+class ScriptText(unittest.TestCase):
+    def test_renumber(self):
+        self.assertEqual(xradio.renumber_stories("[[STORY 1]]\na\n[[STORY 2]]\nb\n[[STORY 9]]", 3, 2),
+                         "[[STORY 4]]\na\n[[STORY 5]]\nb\n")
+        self.assertEqual(xradio.renumber_stories("no markers", 0, 1), "[[STORY 1]]\nno markers")
+
+    def test_clean_markers(self):
+        s = "[[STORY 1]] a [[STORY 2]] b [[STORY 2]] c [[STORY 7]] d"
+        self.assertEqual(xradio.clean_markers(s, 2), "[[STORY 1]] a [[STORY 2]] b  c  d")
+
+    def test_story_pieces(self):
+        s = "Good morning.\n[[STORY 1]]\nOne.\n[[BREAK]]\n[[STORY 2]]\nTwo."
+        self.assertEqual(voice.story_pieces(s), [(0, "Good morning."), (1, "One.\n[[BREAK]]"), (2, "Two.")])
+        self.assertEqual(voice.story_pieces("[[STORY 1]]\nOnly."), [(1, "Only.")])
+
+    def test_mark_pauses(self):
+        self.assertEqual(voice.mark_pauses("a [[BREAK]] b", "grok"), "a\n\n[long-pause] b")
+        self.assertEqual(voice.mark_pauses("a\n[[BREAK]]", "elevenlabs"), 'a\n\n<break time="1.5s" />')
+
+    def test_chunks_never_exceed_the_limit(self):
+        text = "\n\n".join(["Short paragraph."] * 3 + ["A sentence here. " * 40] + ["x" * 130])
+        chunks = voice.chunk_text(text, limit=120)
+        self.assertTrue(all(len(c) <= 120 for c in chunks), [len(c) for c in chunks])
+        self.assertEqual("".join(text.split()), "".join("".join(chunks).split()))
+
+    def test_parse_json_block(self):
+        self.assertEqual(common.parse_json_block('x ```json\n{"a": 1}\n``` y'), {"a": 1})
+        self.assertEqual(common.parse_json_block('noise {"a": [1]} noise'), {"a": [1]})
+        self.assertIsNone(common.parse_json_block("no json"))
+        self.assertIsNone(common.parse_json_block("[1, 2]"))
+
+
+class Mp3(unittest.TestCase):
+    def test_frames_and_seconds(self):
+        id3 = b"ID3\x04\x00\x00\x00\x00\x00\x05" + b"tags!"
+        info = bytearray(mp3_frame())
+        info[36:40] = b"Info"
+        data = id3 + bytes(info) + mp3_frame() * 10 + mp3_frame(1) + mp3_frame()[:100]
+        audio, secs = voice.clean_mp3(data)
+        self.assertEqual(len(audio), 10 * 417 + 418)  # tag, Info frame and the cut-off frame are gone
+        self.assertAlmostEqual(secs, 11 * 1152 / 44100)
+
+
+class Editions(unittest.TestCase):
+    def test_names(self):
+        am, pm = dt.datetime(2026, 10, 26, 7), dt.datetime(2026, 10, 26, 16)
+        self.assertEqual(common.edition_id(am), "xradio-2026-10-26-am")
+        self.assertEqual(common.day_part(pm), "afternoon")
+        self.assertTrue(common.episode_base(pm, "debate").endswith("xradio-2026-10-26-pm-debate"))
+        self.assertEqual(common.split_episode("xradio-2026-10-26-pm-culture"),
+                         ("xradio-2026-10-26-pm", "2026-10-26", "pm", "culture"))
+        self.assertIsNone(common.split_episode("sample-daniel"))
+
+    def test_program_parts(self):
+        cfg = {"culture_editions": ["pm"]}
+        self.assertEqual(common.program_parts(cfg, dt.datetime(2026, 1, 1, 7)), ["important", "debate"])
+        self.assertEqual(common.program_parts(cfg, dt.datetime(2026, 1, 1, 16)), list(common.PROGRAM))
+
+    def test_voices(self):
+        cfg = {"voice": {"voice_id": "daniel"}, "culture_voice": {"voice_id": "leo", "engine": "grok"}}
+        self.assertEqual(xradio.voice_for(cfg, "important")["voice_id"], "daniel")
+        self.assertEqual(xradio.voice_for(cfg, "culture")["voice_id"], "leo")
+        self.assertEqual(xradio.voice_for({"voice": {"voice_id": "d"}}, "culture")["voice_id"], "d")
+
+
+# ---------- a whole program, with stand-ins for Grok, the voices and X ----------
+
+STORY_POST = "https://x.com/someone/status/%d"
+
+
+def fake_grok(cfg, prompt, tools=None):
+    """Research prompts get a segment with two stories; the editor's prompt gets the segments joined."""
+    if prompt.startswith("You are the editor"):
+        body = prompt.split("Reply with only the finished script text.", 1)[1]
+        segs = [s.split("\n", 1)[1] for s in body.strip().split("\n\n[") if "\n" in s]
+        # Like the real editor: an opening, breaks between segments, and once in a while a repeated marker.
+        return "Good afternoon, this is XRadio.\n" + "\n[[BREAK]]\n".join(segs) + "\n[[STORY 1]]\nWatch this.", [], {}
+    if prompt.startswith("You help the host"):
+        return '```json\n{"drafts": [{"post": "https://x.com/a/status/1", "author": "@a", "text": "hi"}]}\n```', [], {}
+    title = prompt.split('"', 2)[1] if '"' in prompt.split("\n", 1)[0] else "segment"
+    n = abs(hash(title)) % 1000
+    data = {"script": "[[STORY 1]]\nFirst story of %s. [[STORY 2]]\nSecond story." % title,
+            "stories": [{"headline": "%s one" % title, "credibility": "confirmed", "sources": ["Reuters"],
+                         "posts": [STORY_POST % n]},
+                        {"headline": "%s two" % title, "credibility": "facts disputed", "sources": [], "posts": []}]}
+    return "```json\n%s\n```" % json.dumps(data), [STORY_POST % n], {"x_posts_fetched": 10}
+
+
+def fake_call(method, url, headers, body=None, timeout=300):
+    return mp3_frame() * (len(body["text"]) // 10 + 1)  # about 0.026 s of audio per 10 characters
+
+
+def fake_post(pid):
+    return {"__typename": "Tweet", "id_str": pid, "text": "A post <b>&</b>", "created_at": "2026-10-26T10:00:00Z",
+            "user": {"name": "Some One", "screen_name": "someone"}, "mediaDetails": []}
+
+
+class Program(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="xradio-test-")
+        episodes = os.path.join(self.tmp, "episodes")
+        os.makedirs(episodes)
+        with open(os.path.join(common.HERE, "config.json")) as f:
+            self.cfg = json.load(f)
+        self.cfg.pop("transistor_show_id", None)
+        self.cfg["public"] = dict(self.cfg["public"], repo="")
+        self.patches = [mock.patch.object(m, "EPISODES", episodes) for m in (common, xradio, web)]
+        self.patches += [
+            mock.patch.object(xradio, "grok", fake_grok), mock.patch.object(public.c, "grok", fake_grok),
+            mock.patch.object(voice, "call", fake_call),
+            mock.patch.object(voice, "eleven_characters_left", lambda: 10 ** 6),
+            mock.patch.object(slides, "post_data", fake_post),
+            mock.patch.object(slides, "save_picture", lambda url, path: False),
+            mock.patch.object(xradio, "load_config", lambda: json.loads(json.dumps(self.cfg))),
+            mock.patch.object(public.c, "load_config", lambda: json.loads(json.dumps(self.cfg))),
+            mock.patch.object(public, "SITE", os.path.join(self.tmp, "site")),
+            mock.patch.dict(os.environ, {"XAI_API_KEY": "test", "ELEVENLABS_API_KEY": "test"}),
+        ]
+        for p in self.patches:
+            p.start()
+        self.episodes = episodes
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        shutil.rmtree(self.tmp)
+
+    def run_program(self, hour):
+        when = dt.datetime.combine(dt.date.today(), dt.time(hour))
+        with mock.patch.object(xradio.dt, "datetime", mock.Mock(now=lambda: when)), redirect_stdout(io.StringIO()) as out:
+            xradio.cmd_program()
+        return when, out.getvalue()
+
+    def test_afternoon_program(self):
+        when, out = self.run_program(16)
+        for ranking in common.PROGRAM:
+            base = common.episode_base(when, ranking)
+            for ext in (".md", ".mp3", ".stories.json", ".slides.json"):
+                self.assertTrue(os.path.exists(base + ext), base + ext)
+            with open(base + ".slides.json") as f:
+                show = json.load(f)
+            with open(base + ".stories.json") as f:
+                stories = json.load(f)
+            ns = [s["n"] for s in show["stories"]]
+            # Every story once, in order, after the opening; the editor's repeated marker was dropped.
+            self.assertEqual(ns, list(range(len(stories) + 1)))
+            with open(base + ".mp3", "rb") as f:
+                self.assertAlmostEqual(show["duration"], voice.clean_mp3(f.read())[1], 1)
+            self.assertTrue(all(a["end"] == b["start"] for a, b in zip(show["stories"], show["stories"][1:])))
+        # Part 3 is told what Parts 1 and 2 covered, and Part 2 says that Part 3 comes next.
+        self.assertIn("Voicing with Grok (leo)", out)
+
+        # A re-run reuses everything; one that stopped after the script voices it without new research.
+        os.remove(common.episode_base(when, "debate") + ".mp3")
+        with mock.patch.object(xradio, "build_script", side_effect=AssertionError("researched again")):
+            _, out = self.run_program(16)
+        self.assertIn("Voicing the script an earlier attempt wrote", out)
+        self.assertIn("Reusing xradio-", out)
+
+        # The public site and the suggested posts.
+        with redirect_stdout(io.StringIO()):
+            public.cmd_build()
+            public.cmd_drafts(common.edition_id(when))
+        with open(os.path.join(public.SITE, "e", common.edition_id(when)[7:], "index.html")) as f:
+            page = f.read()
+        self.assertIn('id="audio3"', page)
+        self.assertIn("A post &lt;b&gt;&amp;&lt;/b&gt;", page)  # post text is escaped
+        with open(os.path.join(self.episodes, common.edition_id(when) + ".drafts.json")) as f:
+            self.assertEqual(len(json.load(f)["drafts"]), 1)
+
+        # The car page lists Part 1, 2, 3 of the edition in order.
+        shows = web.list_shows()
+        self.assertEqual([s["ranking"] for s in shows], list(common.PROGRAM))
+        self.assertEqual({s["edition"] for s in shows}, {common.edition_id(when)})
+
+    def test_morning_program_has_no_part_3(self):
+        when, _ = self.run_program(7)
+        self.assertFalse(os.path.exists(common.episode_base(when, "culture") + ".md"))
+        self.assertTrue(os.path.exists(common.episode_base(when, "debate") + ".mp3"))
+
+    def test_low_credits_switch_to_the_backup_voice(self):
+        with mock.patch.object(voice, "eleven_characters_left", lambda: 100):
+            _, out = self.run_program(7)
+        self.assertIn("using the backup voice", out)
+
+
+# ---------- the web server ----------
+
+class WebServer(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="xradio-web-")
+        self.patches = [mock.patch.object(web, "EPISODES", self.tmp),
+                        mock.patch.object(web.Handler, "log_message", lambda *a: None)]
+        for p in self.patches:
+            p.start()
+        with open(os.path.join(self.tmp, "a.mp3"), "wb") as f:
+            f.write(bytes(range(256)) * 4)
+        self.server = web.http.server.ThreadingHTTPServer(("127.0.0.1", 0), web.Handler)
+        salt = "00" * 16
+        self.server.passcode, self.server.secret = salt + "$" + web.hash_passcode("right-code", salt), "s" * 64
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = "http://127.0.0.1:%d/xradio" % self.server.server_port
+        token = web.hmac.new(self.server.secret.encode(), b"signed-in", "sha256").hexdigest()
+        self.cookie = {"Cookie": "xradio=" + token}
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        for p in self.patches:
+            p.stop()
+        shutil.rmtree(self.tmp)
+
+    def get(self, path, headers=None):
+        req = urllib.request.Request(self.url + path, headers=dict(self.cookie, **(headers or {})))
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, r.headers, r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.headers, e.read()
+
+    def test_ranges(self):
+        status, headers, body = self.get("/media/a.mp3", {"Range": "bytes=10-19"})
+        self.assertEqual((status, body, headers["Content-Range"]), (206, bytes(range(10, 20)), "bytes 10-19/1024"))
+        self.assertEqual(self.get("/media/a.mp3", {"Range": "bytes=-4"})[2], bytes(range(252, 256)))
+        self.assertEqual(self.get("/media/a.mp3", {"Range": "bytes=5000-"})[0], 416)
+        self.assertEqual(len(self.get("/media/a.mp3")[2]), 1024)
+
+    def test_sign_in_and_paths(self):
+        self.cookie = {}
+        self.assertEqual(self.get("/api/shows")[0], 401)
+        self.assertIn(b"Passcode", self.get("/")[2])
+        self.assertEqual(self.get("/media/a.mp3")[0], 401)
+        req = urllib.request.Request(self.url + "/login", data=b"passcode=wrong", method="POST")
+        with mock.patch.object(web.time, "sleep"), urllib.request.urlopen(req) as r:
+            self.assertIn(b"didn't work", r.read())
+
+    def test_no_escape_from_episodes(self):
+        self.assertEqual(self.get("/media/..%2Fcommon.py")[0], 404)
+        self.assertEqual(self.get("/media/a.txt")[0], 404)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1, argv=sys.argv[:1] + sys.argv[1:])

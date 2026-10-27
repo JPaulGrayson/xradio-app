@@ -124,6 +124,7 @@ const MIN_SLIDE = 8;          // seconds each photo stays up, at least
 const $ = id => document.getElementById(id);
 const audio = $("audio");
 let shows = [], current = -1, story = null, slideKey = "", front = $("layerA"), back = $("layerB");
+const broken = new Set(), preloaded = new Set();  // photos that failed to load; photos already fetched
 
 function store(key, value) {  // remembered positions are a convenience; the page works without them
   try { value === undefined ? localStorage.removeItem(key) : localStorage.setItem(key, value); } catch (e) {}
@@ -142,7 +143,8 @@ async function load() {
   try { res = await fetch("api/shows", { cache: "no-store" }); }
   catch (e) { return message("Can't reach XRadio right now. Check the car's connection, then reload."); }
   if (res.status === 401) return location.reload();
-  shows = await res.json();
+  try { shows = await res.json(); }
+  catch (e) { return message("XRadio sent something unexpected. Reload in a minute."); }
   if (!shows.length) return message("No slideshow shows yet. The next show (7 AM or 4 PM) will have one.");
   renderList();
   choose(0, false);
@@ -170,6 +172,7 @@ function choose(i, play) {
   story = null; slideKey = "";
   const saved = parseFloat(recall("pos:" + s.id));
   audio.addEventListener("loadedmetadata", () => {
+    if (current !== i) return;  // another show was chosen before this one loaded
     if (saved > 5 && saved < (audio.duration || s.duration) - 15) audio.currentTime = saved;
     drawTicks(); update();
   }, { once: true });
@@ -196,11 +199,14 @@ function storyAt(t) {
 }
 
 function slideFor(st, t) {
-  if (!st.slides.length) return null;
+  const list = st.slides.filter(sl => !broken.has(sl.src));
+  if (!list.length) return null;
   const span = Math.max(1, st.end - st.start);
-  const per = Math.max(MIN_SLIDE, span / st.slides.length);
-  return st.slides[Math.floor(Math.max(0, t - st.start) / per) % st.slides.length];
+  const per = Math.max(MIN_SLIDE, span / list.length);
+  return list[Math.floor(Math.max(0, t - st.start) / per) % list.length];
 }
+
+function mediaUrl(sl) { return "media/" + sl.src.split("/").map(encodeURIComponent).join("/"); }
 
 function credibilityTag(c) {
   const k = (c || "").toLowerCase();
@@ -218,7 +224,7 @@ function showSlide(st, slide) {
     $("caption").hidden = true;  // the card already shows the headline
     return;
   }
-  const src = "media/" + slide.src.split("/").map(encodeURIComponent).join("/");
+  const src = mediaUrl(slide);
   const img = back.querySelector("img");
   img.onload = () => {
     back.querySelector(".blur").style.backgroundImage = 'url("' + src + '")';
@@ -227,14 +233,14 @@ function showSlide(st, slide) {
     $("credit").textContent = slide.credit ? "Photo: " + slide.credit + " on X" : "";
     $("caption").hidden = false;
   };
-  img.onerror = () => { slideKey = ""; };
+  img.onerror = () => { broken.add(slide.src); slideKey = ""; update(); };  // skip it from now on
   img.src = src;
 }
 
 function preload(st, t) {  // fetch the next couple of photos before they're needed
   const s = shows[current], i = s.stories.indexOf(st);
   [slideFor(st, t + MIN_SLIDE * 1.5), (s.stories[i + 1] || {}).slides?.[0]].forEach(sl => {
-    if (sl) new Image().src = "media/" + sl.src.split("/").map(encodeURIComponent).join("/");
+    if (sl && !preloaded.has(sl.src)) { preloaded.add(sl.src); new Image().src = mediaUrl(sl); }
   });
 }
 
@@ -291,8 +297,7 @@ audio.addEventListener("ended", () => {
   const s = shows[current]; store("pos:" + s.id);
   const next = shows[current + 1];
   // Each part runs straight into the next part of the same edition.
-  const edition = id => id.replace(/-(important|debate|culture)$/, "");
-  if (next && edition(next.id) === edition(s.id)) choose(current + 1, true);
+  if (next && next.edition === s.edition) choose(current + 1, true);
 });
 setInterval(() => { if (current >= 0 && !audio.paused) store("pos:" + shows[current].id, String(audio.currentTime)); }, 5000);
 if ("mediaSession" in navigator) {
