@@ -201,6 +201,11 @@ function storyAt(t) {
 function slideFor(st, t) {
   const list = st.slides.filter(sl => !broken.has(sl.src));
   if (!list.length) return null;
+  if (list[0].at !== undefined) {  // pictures with exact times (YouTube stills): the latest one shown so far
+    let pick = list[0];
+    for (const sl of list) { if (sl.at <= t) pick = sl; else break; }
+    return pick;
+  }
   const span = Math.max(1, st.end - st.start);
   const per = Math.max(MIN_SLIDE, span / list.length);
   return list[Math.floor(Math.max(0, t - st.start) / per) % list.length];
@@ -230,7 +235,8 @@ function showSlide(st, slide) {
     back.querySelector(".blur").style.backgroundImage = 'url("' + src + '")';
     back.classList.add("on"); front.classList.remove("on"); $("card").classList.remove("on");
     [front, back] = [back, front];
-    $("credit").textContent = slide.credit ? "Photo: " + slide.credit + " on X" : "";
+    $("credit").textContent = !slide.credit ? "" : slide.site ? "From " + slide.credit + " on " + slide.site
+                                                             : "Photo: " + slide.credit + " on X";
     $("caption").hidden = false;
   };
   img.onerror = () => { broken.add(slide.src); slideKey = ""; update(); };  // skip it from now on

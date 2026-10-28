@@ -179,5 +179,57 @@
       "words": 1,
       "focus": "A third culture-war fight, on a theme different from both earlier segments, that is also drawing heated replies today."
     }
-  ]
+  ],
+  "youtube": {
+    "max_minutes": 60,
+    "video_min_minutes": 3,
+    "video_max_minutes": 10,
+    "ytdlp": "~/yt-venv/bin/yt-dlp",
+    "whisper_python": "~/yt-venv/bin/python",
+    "prefer_channels": [],
+    "block_channels": [],
+    "topics": [
+      {
+        "title": "AI and technology",
+        "query": "AI news",
+        "days": 2
+      },
+      {
+        "title": "Space",
+        "query": "SpaceX|Starship|NASA|astronomy",
+        "days": 3
+      },
+      {
+        "title": "Science breakthroughs",
+        "query": "science breakthrough|scientists discover",
+        "days": 7
+      },
+      {
+        "title": "Health and longevity",
+        "query": "longevity|aging research|health study",
+        "days": 7,
+        "strict": true
+      },
+      {
+        "title": "Russia and Ukraine",
+        "query": "Ukraine Russia war",
+        "days": 1
+      },
+      {
+        "title": "The US and Iran",
+        "query": "Iran United States",
+        "days": 1
+      },
+      {
+        "title": "Major news",
+        "query": "news today",
+        "days": 1
+      },
+      {
+        "title": "Culture",
+        "query": "culture war",
+        "days": 3
+      }
+    ]
+  }
 }

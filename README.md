@@ -95,3 +95,11 @@ Edit `config.json`: segments (title, focus, word count, up to 20 X accounts each
 Grok model, and voice settings (stability, style, speed).
 
 Earlier prototype (2025, Tesla web app): github.com/JPaulGrayson/XAIRadio
+
+## XRadio YouTube (private pilot)
+
+`python3 youtube.py` builds a private show from recent YouTube videos for the car page: one video per topic
+in `"youtube"` in config.json, each checked by Grok for being on topic, fresh (not old material with a new
+cover) and credible (strict for health), then played in full with stills wherever the picture changes and a
+short spoken introduction (Part 3's voice). `--picks` only picks and prints. It needs `YOUTUBE_API_KEY` in
+.env and yt-dlp (on the Spark: ~/yt-venv). It is never published to PartyLine. Not on a timer yet.

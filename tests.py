@@ -22,6 +22,7 @@ import slides
 import voice
 import web
 import xradio
+import youtube
 
 
 def mp3_frame(padding=0):
@@ -218,6 +219,33 @@ class Program(unittest.TestCase):
 
 
 # ---------- the web server ----------
+
+class YouTube(unittest.TestCase):
+    def test_durations_and_ages(self):
+        self.assertEqual(youtube.seconds_of("PT12M3S"), 723)
+        self.assertEqual(youtube.seconds_of("PT1H2S"), 3602)
+        self.assertEqual(youtube.seconds_of("P1DT1S"), 86401)
+        self.assertEqual(youtube.age_words(30), "yesterday")
+        self.assertEqual(youtube.age_words(5), "5 hours ago")
+
+    def test_captions_lose_timings_and_repeats(self):
+        vtt = ("WEBVTT\nKind: captions\nLanguage: en\n\n00:00:00.000 --> 00:00:02.000\nHello&nbsp;there\n\n"
+               "00:00:02.000 --> 00:00:04.000\nHello there\n<c>and</c> welcome\n")
+        self.assertEqual(youtube.vtt_text(vtt), "Hello there and welcome")
+
+    def test_only_fresh_and_credible_videos_pass(self):
+        ok = {"on_topic": True, "freshness": "new", "credibility": "solid"}
+        self.assertTrue(youtube.acceptable({}, ok))
+        self.assertTrue(youtube.acceptable({}, dict(ok, credibility="mixed")))
+        self.assertFalse(youtube.acceptable({"strict": True}, dict(ok, credibility="mixed")))
+        self.assertFalse(youtube.acceptable({}, dict(ok, freshness="repackaged")))
+        self.assertFalse(youtube.acceptable({}, dict(ok, on_topic=False)))
+        self.assertFalse(youtube.acceptable({}, {}))
+
+    def test_yt_edition_names(self):
+        self.assertEqual(common.split_episode("xradio-2026-10-28-yt-youtube"),
+                         ("xradio-2026-10-28-yt", "2026-10-28", "yt", "youtube"))
+
 
 class WebServer(unittest.TestCase):
     def setUp(self):
