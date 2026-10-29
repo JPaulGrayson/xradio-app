@@ -38,6 +38,21 @@ def public_cfg(cfg):
     return p
 
 
+def extras(pub):
+    """Footer links (feedback form, JPG Apps home) and the visitor counter, each only when config sets it."""
+    e = html.escape
+    links = []
+    if pub.get("feedback_url"):
+        links.append('<a href="%s">Send feedback</a>' % e(pub["feedback_url"]))
+    if pub.get("home_url"):
+        links.append('<a href="%s">More from JPG Apps</a>' % e(pub["home_url"]))
+    counter = ""
+    if pub.get("goatcounter"):
+        # GoatCounter: page views only, no cookies, so no consent banner is needed.
+        counter = '<script data-goatcounter="%s" async src="https://gc.zgo.at/count.js"></script>' % e(pub["goatcounter"])
+    return " · ".join(links), counter
+
+
 def editions(days):
     """{edition id: {ranking: base path}} for recent episodes of the program that have slideshows."""
     found = {}
@@ -147,8 +162,10 @@ def build_page(pub, eid, parts, folder):
         sections.append('<section class="part" id="part%d"><h2>%s</h2>%s\n%s</section>'
                         % (part_no, e(label), audio, cards))
     title = edition_title(eid)
+    links, counter = extras(pub)
     with open(os.path.join(folder, "index.html"), "w") as f:
         f.write(PAGE.format(name=e(pub["name"]), title=e(title), sections="\n".join(sections),
+                            links=(" · " + links) if links else "", counter=counter,
                             desc=e("Today's news and debates from X, read aloud, with the original posts.")))
 
 
@@ -176,7 +193,9 @@ def cmd_build():
         build_page(pub, eid, eds[eid], folder)
         rows.append('<li><a href="e/%s/">%s</a></li>' % (eid.replace("xradio-", ""), html.escape(edition_title(eid))))
     with open(os.path.join(tmp, "index.html"), "w") as f:
-        f.write(INDEX.format(name=html.escape(pub["name"]), rows="\n".join(rows) or "<li>No shows yet.</li>"))
+        links, counter = extras(pub)
+        f.write(INDEX.format(name=html.escape(pub["name"]), rows="\n".join(rows) or "<li>No shows yet.</li>",
+                             links=('<p class="links">%s</p>' % links) if links else "", counter=counter))
     with open(os.path.join(tmp, ".nojekyll"), "w"):
         pass  # GitHub Pages: serve the files as they are
     shutil.rmtree(SITE, ignore_errors=True)
@@ -324,7 +343,7 @@ footer a {{ color: var(--muted); }}
 <p>{name} is an independent show produced with AI from public posts on X. Every story links to the original posts.
 It is not affiliated with or endorsed by X Corp. or by the people whose posts appear here, and it can make mistakes:
 check the original posts before relying on anything.</p>
-<p><a href="../../">All recent shows</a></p>
+<p><a href="../../">All recent shows</a>{links}</p>
 </footer>
 </main>
 <script>
@@ -355,6 +374,7 @@ const players = [...document.querySelectorAll("audio")];
 players.forEach((a, i) => {{ if (players[i + 1]) a.addEventListener("ended", () => players[i + 1].play()); }});
 </script>
 <script async src="https://platform.twitter.com/widgets.js" charset="utf-8"></script>
+{counter}
 </body>
 </html>
 """
@@ -370,7 +390,8 @@ body {{ margin: 0; background: #0b0f14; color: #eef2f6; font: 18px/1.5 system-ui
 main {{ max-width: 760px; margin: 0 auto; padding: 32px 16px; }}
 h1 {{ margin: 0 0 4px; }} p {{ color: #9aa7b4; margin: 0 0 24px; }}
 ul {{ list-style: none; padding: 0; }} li {{ margin: 0 0 10px; }}
-a {{ display: block; padding: 16px; border-radius: 12px; background: #121922; border: 1px solid #26313d; color: inherit; text-decoration: none; }}
+.links a {{ color: #9aa7b4; }}
+li a {{ display: block; padding: 16px; border-radius: 12px; background: #121922; border: 1px solid #26313d; color: inherit; text-decoration: none; }}
 </style>
 </head>
 <body><main>
@@ -379,7 +400,8 @@ a {{ display: block; padding: 16px; border-radius: 12px; background: #121922; bo
 <ul>
 {rows}
 </ul>
-</main></body>
+{links}
+</main>{counter}</body>
 </html>
 """
 

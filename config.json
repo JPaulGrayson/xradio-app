@@ -150,7 +150,8 @@
     "audio": true,
     "drafts": 3,
     "repo": "github-partyline:JPaulGrayson/partyline.git",
-    "include_tests": false
+    "include_tests": false,
+    "goatcounter": "https://jpgapps.goatcounter.com/count"
   },
   "culture_editions": [
     "pm"
