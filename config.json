@@ -151,7 +151,8 @@
     "drafts": 3,
     "repo": "github-partyline:JPaulGrayson/partyline.git",
     "include_tests": false,
-    "goatcounter": "https://jpgapps.goatcounter.com/count"
+    "goatcounter": "https://jpgapps.goatcounter.com/count",
+    "feedback_url": "https://docs.google.com/forms/d/e/1FAIpQLSd5HGBNvOHvHGdtysizhQldT6vl61pdbcIP3ju93bJpwewSTw/viewform"
   },
   "culture_editions": [
     "pm"
