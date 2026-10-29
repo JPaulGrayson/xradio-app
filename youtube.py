@@ -434,6 +434,17 @@ def build_show(cfg, now, videos, work):
     return base
 
 
+def prune(cfg, today):
+    """Delete YouTube shows older than "keep_days" (default 7); the regular shows are left alone."""
+    keep = cfg["youtube"].get("keep_days", 7)
+    for name in os.listdir(EPISODES):
+        m = re.match(r"^xradio-(\d{4}-\d\d-\d\d)-yt-", name)
+        if m and (today - dt.date.fromisoformat(m.group(1))).days >= keep:
+            path = os.path.join(EPISODES, name)
+            shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
+            print("Removed old YouTube show file: " + name)
+
+
 def main():
     load_env()
     cfg = load_config()
@@ -451,6 +462,7 @@ def main():
         if "--picks" in sys.argv[1:] or not videos:
             return
         build_show(cfg, local, videos, work)
+        prune(cfg, local.date())
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

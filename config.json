@@ -233,6 +233,7 @@
         "query": "culture war",
         "days": 3
       }
-    ]
+    ],
+    "keep_days": 7
   }
 }
