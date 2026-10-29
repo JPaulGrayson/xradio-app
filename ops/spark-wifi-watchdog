@@ -1,0 +1,29 @@
+#!/bin/bash
+# Every minute: if the router (default gateway) hasn't answered, try to bring Wi-Fi back.
+#   check 3, then every 10 checks (13, 23, ...): cycle Wi-Fi and rejoin Starlink
+#   check 6, then every 10 checks (16, 26, ...): reload the mt7925e Wi-Fi driver
+#   check 30 (about 30 minutes down): reboot, at most once every 6 hours
+# The old version gave up after check 12, so a network that came back later (Oct 29: a new mesh
+# router) was never rejoined. Logs to the journal as spark-wifi-watchdog.
+S=/run/spark-wifi-watchdog.fails
+LAST_REBOOT=/var/lib/spark-wifi-watchdog.last-reboot
+GW=$(ip route show default | awk '/default/ {print $3; exit}'); GW=${GW:-192.168.1.1}
+if ping -c 2 -W 3 "$GW" >/dev/null 2>&1; then echo 0 > $S; exit 0; fi
+n=$(( $(cat $S 2>/dev/null || echo 0) + 1 )); echo $n > $S
+logger -t spark-wifi-watchdog "router $GW unreachable (check $n)"
+rejoin() { nmcli con up Starlink >/dev/null 2>&1 || true; }
+if [ $n -eq 3 ] || { [ $n -gt 10 ] && [ $(( n % 10 )) -eq 3 ]; }; then
+  logger -t spark-wifi-watchdog "cycling Wi-Fi"; nmcli radio wifi off; sleep 3; nmcli radio wifi on; sleep 5; rejoin
+fi
+if [ $(( n % 10 )) -eq 6 ]; then
+  logger -t spark-wifi-watchdog "reloading mt7925e driver"; modprobe -r mt7925e; sleep 3; modprobe mt7925e; sleep 10; rejoin
+fi
+if [ $n -eq 30 ]; then
+  now=$(date +%s); last=$(cat $LAST_REBOOT 2>/dev/null || echo 0)
+  if [ $(( now - last )) -gt 21600 ]; then
+    logger -t spark-wifi-watchdog "still offline after 30 checks: rebooting"
+    echo $now > $LAST_REBOOT; sync; systemctl reboot
+  else
+    logger -t spark-wifi-watchdog "still offline after 30 checks; rebooted less than 6 hours ago, so not rebooting again"
+  fi
+fi
