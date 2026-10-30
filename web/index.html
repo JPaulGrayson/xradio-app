@@ -56,7 +56,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 #caption .credit { color: var(--muted); font-size: 16px; margin-top: 6px; min-height: 1.3em; }
 
 /* Controls: big targets for the car screen. */
-#bar { display: grid; grid-template-columns: auto auto auto 1fr auto; gap: 14px; align-items: center;
+#bar { display: grid; grid-template-columns: auto auto auto 1fr auto auto; gap: 14px; align-items: center;
   padding: 12px 18px; background: #0f151c; border-top: 1px solid var(--line); }
 .btn { width: 76px; height: 76px; border-radius: 18px; background: #18212b; display: grid; place-items: center; }
 .btn:active { background: #223041; }
@@ -111,6 +111,7 @@ a.show { color: inherit; text-decoration: none; margin-top: 20px; border: 1px da
       <div id="times"><span class="now" id="storyLabel"></span><span id="clock">0:00 / 0:00</span></div>
     </div>
     <button id="showsBtn">Shows</button>
+    <button class="btn" id="fullBtn" aria-label="Full screen"><svg viewBox="0 0 24 24"><path id="fullIcon" d="M4 4h6v2H6v4H4zM14 4h6v6h-2V6h-4zM4 14h2v4h4v2H4zM18 14h2v6h-6v-2h4z"/></svg></button>
   </div>
 </div>
 <div id="drawer"><div class="panel"><h2>Shows</h2><div id="list"></div>
@@ -292,6 +293,31 @@ $("prev").onclick = () => jump(-1);
 $("next").onclick = () => jump(1);
 $("showsBtn").onclick = () => $("drawer").classList.add("open");
 $("drawer").onclick = e => { if (e.target.id === "drawer") $("drawer").classList.remove("open"); };
+
+// Full screen hides the browser's address bar. The Tesla browser has no button of its own for this.
+const root = document.documentElement;
+const fullElement = () => document.fullscreenElement || document.webkitFullscreenElement;
+function noFullScreen() {
+  message("This browser won't go full screen.");
+  setTimeout(() => message(""), 4000);
+}
+$("fullBtn").onclick = async () => {
+  if (fullElement()) return (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+  const request = root.requestFullscreen || root.webkitRequestFullscreen;
+  if (!request) return noFullScreen();
+  // Some browsers neither switch nor refuse, so say so if nothing happened after 2 s
+  setTimeout(() => { if (!fullElement()) noFullScreen(); }, 2000);
+  try { await request.call(root); } catch (e) {}
+};
+function fullChanged() {
+  const on = !!fullElement();
+  $("fullIcon").setAttribute("d", on
+    ? "M8 4h2v6H4V8h4zM14 4h2v4h4v2h-6zM4 14h6v6H8v-4H4zM14 14h6v2h-4v4h-2z"
+    : "M4 4h6v2H6v4H4zM14 4h6v6h-2V6h-4zM4 14h2v4h4v2H4zM18 14h2v6h-6v-2h4z");
+  $("fullBtn").setAttribute("aria-label", on ? "Exit full screen" : "Full screen");
+}
+document.addEventListener("fullscreenchange", fullChanged);
+document.addEventListener("webkitfullscreenchange", fullChanged);
 $("track").onclick = e => {
   const r = $("track").getBoundingClientRect(), total = audio.duration || shows[current].duration;
   audio.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * total; update();
