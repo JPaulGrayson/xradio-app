@@ -138,6 +138,7 @@ class Program(unittest.TestCase):
             self.cfg = json.load(f)
         self.cfg.pop("transistor_show_id", None)
         self.cfg["public"] = dict(self.cfg["public"], repo="")
+        self.cfg["carpage"] = dict(self.cfg.get("carpage", {}), repo="", yt_repo="")  # never publish from tests
         self.patches = [mock.patch.object(m, "EPISODES", episodes) for m in (common, xradio, web)]
         self.patches += [
             mock.patch.object(xradio, "grok", fake_grok), mock.patch.object(public.c, "grok", fake_grok),

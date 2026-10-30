@@ -8,3 +8,9 @@ site.git/
 site-repo.git/
 art/out/
 *.bak-*
+carpage-site/
+carpage-site.new/
+carpage-repo.git/
+carpage-yt-site/
+carpage-yt-site.new/
+carpage-yt-repo.git/

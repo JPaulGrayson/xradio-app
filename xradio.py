@@ -33,6 +33,7 @@ import shutil
 import subprocess
 import sys
 
+import carpage
 import prompts
 import public
 import slides
@@ -314,6 +315,11 @@ def cmd_program():
             public.cmd_drafts(edition_id(now))
         except (Exception, SystemExit) as e:  # noqa: BLE001
             print("Public page skipped (%s: %s)" % (type(e).__name__, e), flush=True)
+    if cfg.get("carpage", {}).get("repo"):
+        try:
+            carpage.cmd_publish()
+        except (Exception, SystemExit) as e:  # noqa: BLE001
+            print("Public car page skipped (%s: %s)" % (type(e).__name__, e), flush=True)
 
 
 def cmd_keys():

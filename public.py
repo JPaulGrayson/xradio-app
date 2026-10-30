@@ -203,8 +203,8 @@ def cmd_build():
     print("Built %s: %d editions" % (SITE, len(rows)))
 
 
-def git(*args, capture=False):
-    cmd = ["git", "--git-dir", REPO, "--work-tree", SITE, "-c", "user.name=XRadio publisher",
+def git(*args, capture=False, repo=REPO, site=SITE):
+    cmd = ["git", "--git-dir", repo, "--work-tree", site, "-c", "user.name=XRadio publisher",
            "-c", "user.email=xradio-publisher@users.noreply.github.com"] + list(args)
     done = subprocess.run(cmd, check=True, timeout=900, stdout=subprocess.PIPE if capture else None, text=True)
     return (done.stdout or "").strip()
@@ -217,26 +217,32 @@ def cmd_publish():
     if not pub.get("repo"):
         sys.exit('No "repo" under "public" in config.json.')
     cmd_build()
-    if not os.path.isdir(REPO):
-        git("init", "-q", "-b", "main")
-    git("add", "-A")
-    tree = git("write-tree", capture=True)
-    if has_main() and tree == git("rev-parse", "main^{tree}", capture=True):
-        print("Nothing new to publish")
+    push_site(SITE, REPO, pub["repo"], pub["base_url"])
+
+
+def push_site(site, repo, remote, label):
+    """Replace the remote's main branch with site/ as one commit (also used by carpage.py)."""
+    g = lambda *a, **k: git(*a, repo=repo, site=site, **k)
+    if not os.path.isdir(repo):
+        g("init", "-q", "-b", "main")
+    g("add", "-A")
+    tree = g("write-tree", capture=True)
+    if has_main(repo) and tree == g("rev-parse", "main^{tree}", capture=True):
+        print("Nothing new to publish to %s" % (label or remote))
         return
     stamp = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
-    commit = git("commit-tree", tree, "-m", "Shows as of %s" % stamp, capture=True)
-    git("update-ref", "refs/heads/main", commit)
+    commit = g("commit-tree", tree, "-m", "Shows as of %s" % stamp, capture=True)
+    g("update-ref", "refs/heads/main", commit)
     # Git sends only what GitHub lacks: it compares against GitHub's current commit, the one made last time.
-    git("push", "-q", "-f", pub["repo"], "main")
+    g("push", "-q", "-f", remote, "main")
     # Forget older commits and the files only they used.
-    git("reflog", "expire", "--expire=now", "--all")
-    git("gc", "-q", "--prune=now")
-    print("Published to %s" % (pub["base_url"] or pub["repo"]))
+    g("reflog", "expire", "--expire=now", "--all")
+    g("gc", "-q", "--prune=now")
+    print("Published to %s" % (label or remote))
 
 
-def has_main():
-    return subprocess.run(["git", "--git-dir", REPO, "rev-parse", "-q", "--verify", "main"],
+def has_main(repo=REPO):
+    return subprocess.run(["git", "--git-dir", repo, "rev-parse", "-q", "--verify", "main"],
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 
 

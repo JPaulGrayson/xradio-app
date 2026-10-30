@@ -235,5 +235,12 @@
       }
     ],
     "keep_days": 7
+  },
+  "carpage": {
+    "days": 4,
+    "base_url": "https://jpaulgrayson.github.io/xradio",
+    "yt_url": "../xradio-yt/",
+    "repo": "github-xradio:JPaulGrayson/xradio.git",
+    "yt_repo": "github-xradio-yt:JPaulGrayson/xradio-yt.git"
   }
 }

@@ -23,6 +23,7 @@ import urllib.parse
 import urllib.request
 import wave
 
+import carpage
 import voice
 from common import (EPISODES, QUICK_WAITS, fetch, grok, load_config, load_env, need_key, parse_json_block,
                     try_get, write_json)
@@ -463,6 +464,11 @@ def main():
             return
         build_show(cfg, local, videos, work)
         prune(cfg, local.date())
+        if cfg.get("carpage", {}).get("repo"):
+            try:  # the public car page is an extra: a problem there never fails the show
+                carpage.cmd_publish()
+            except (Exception, SystemExit) as e:  # noqa: BLE001
+                print("Public car page skipped (%s: %s)" % (type(e).__name__, e), flush=True)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

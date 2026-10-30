@@ -71,6 +71,18 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 #times { display: flex; justify-content: space-between; color: var(--muted); font-size: 17px; font-variant-numeric: tabular-nums; }
 #times .now { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 12px; }
 #showsBtn { height: 76px; padding: 0 24px; border-radius: 18px; background: #18212b; font-weight: 600; }
+/* Phones (the public page): smaller controls, with the progress bar on its own row above them. */
+@media (max-width: 600px) {
+  #bar { grid-template-columns: auto auto auto 1fr auto; gap: 8px; padding: 8px 10px 12px; }
+  #progress { grid-column: 1 / -1; grid-row: 1; }
+  .btn { width: 56px; height: 56px; border-radius: 14px; }
+  .btn svg { width: 28px; height: 28px; }
+  #play { width: 64px; height: 64px; }
+  #play svg { width: 34px; height: 34px; }
+  #showsBtn { height: 56px; padding: 0 14px; font-size: 17px; }
+  #caption { padding: 40px 16px 12px; }
+  #top { padding: 10px 14px; font-size: 15px; }
+}
 
 /* Show list. */
 #drawer { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; }
@@ -115,7 +127,9 @@ a.show { color: inherit; text-decoration: none; margin-top: 20px; border: 1px da
   </div>
 </div>
 <div id="drawer"><div class="panel"><h2>Shows</h2><div id="list"></div>
+  <!-- private -->
   <a class="show" href="posts"><div class="t">Suggested posts for X</div><div class="d">Quote posts for people featured in recent shows</div></a>
+  <!-- /private -->
 </div></div>
 <audio id="audio" preload="metadata"></audio>
 
@@ -139,13 +153,21 @@ function clock(s) {
 
 function message(text) { $("message").textContent = text; $("message").classList.toggle("on", !!text); }
 
+// The private page asks the Spark; the public copy (carpage.py) reads published lists, the first one
+// required and the rest (the YouTube show) optional.
+const LISTS = (document.body.dataset.lists || "api/shows").split(" ");
+
 async function load() {
   let res;
-  try { res = await fetch("api/shows", { cache: "no-store" }); }
+  try { res = await fetch(LISTS[0], { cache: "no-store" }); }
   catch (e) { return message("Can't reach XRadio right now. Check the car's connection, then reload."); }
   if (res.status === 401) return location.reload();
   try { shows = await res.json(); }
   catch (e) { return message("XRadio sent something unexpected. Reload in a minute."); }
+  for (const url of LISTS.slice(1)) {
+    try { shows = shows.concat(await (await fetch(url, { cache: "no-store" })).json()); } catch (e) {}
+  }
+  if (LISTS.length > 1) shows.sort((a, b) => a.edition < b.edition ? 1 : a.edition > b.edition ? -1 : 0);
   if (!shows.length) return message("No slideshow shows yet. The next show (7 AM or 4 PM) will have one.");
   renderList();
   choose(0, false);
@@ -169,7 +191,7 @@ function choose(i, play) {
   current = i;
   const s = shows[i];
   $("showTitle").textContent = s.title;
-  audio.src = "media/" + encodeURIComponent(s.audio);
+  audio.src = s.audioUrl || "media/" + encodeURIComponent(s.audio);
   story = null; slideKey = "";
   const saved = parseFloat(recall("pos:" + s.id));
   audio.addEventListener("loadedmetadata", () => {
@@ -212,7 +234,7 @@ function slideFor(st, t) {
   return list[Math.floor(Math.max(0, t - st.start) / per) % list.length];
 }
 
-function mediaUrl(sl) { return "media/" + sl.src.split("/").map(encodeURIComponent).join("/"); }
+function mediaUrl(sl) { return sl.url || "media/" + sl.src.split("/").map(encodeURIComponent).join("/"); }
 
 function credibilityTag(c) {
   const k = (c || "").toLowerCase();
