@@ -156,8 +156,8 @@ def build_script(cfg, now, ranking, recap=None, earlier=None):
         if not seg_stories and data.get("script"):
             # The researcher wrote the segment but left out its story list: keep it as one story, with the
             # posts it cited, so the slideshow and public page still have its pictures and posts.
-            seg_stories = [{"headline": seg["title"], "sources": [], "credibility": "",
-                            "posts": [u for u in dict.fromkeys(urls) if slides.POST_ID_RE.search(u)][:4]}]
+            seg_stories = [dict(story_from_script(cfg, data["script"], seg["title"]), sources=[],
+                                posts=[u for u in dict.fromkeys(urls) if slides.POST_ID_RE.search(u)][:slides.MAX_SLIDES])]
         parts.append((seg["title"], renumber_stories(str(data.get("script", "")).strip(), len(stories), len(seg_stories))))
         stories += [dict(st, segment=seg["title"]) for st in seg_stories]
         avoid += [st["headline"] for st in seg_stories if st.get("headline")]
@@ -320,6 +320,19 @@ def cmd_program():
             carpage.cmd_publish()
         except (Exception, SystemExit) as e:  # noqa: BLE001
             print("Public car page skipped (%s: %s)" % (type(e).__name__, e), flush=True)
+
+
+def story_from_script(cfg, script, title):
+    """Headline, rating and check line for a segment Grok returned without its story list. Without them the
+    slideshow showed the segment title ("The main event") and later segments couldn't avoid its topic."""
+    try:
+        text, _, _ = grok(cfg, prompts.STORY_FROM_SCRIPT.format(script=script[:12000]))
+        data = parse_json_block(text) or {}
+    except Exception as e:  # noqa: BLE001 - the segment itself is fine; only its label is missing
+        print("Couldn't name the segment's story (%s); using its title" % e, flush=True)
+        data = {}
+    return {"headline": str(data.get("headline") or title), "credibility": str(data.get("credibility") or ""),
+            "check": str(data.get("check") or "")}
 
 
 def cmd_keys():

@@ -18,6 +18,10 @@ POST_ID_RE = re.compile(r"(?:x|twitter)\.com/[^/\s]+/status/(\d+)")
 BROWSER = {"User-Agent": "Mozilla/5.0 (XRadio slideshow)"}
 SLIDES_PER_STORY = 6
 POSTS_PER_STORY = 4
+# Long stories (a Culture Wars segment runs 3 to 4 minutes) get more: about one picture per
+# SECONDS_PER_SLIDE, up to MAX_SLIDES, from up to that many posts.
+SECONDS_PER_SLIDE = 20
+MAX_SLIDES = 12
 VIDEO_FRAMES = (0.2, 0.5, 0.8)  # where in a video to take stills, as fractions of its length
 MAX_PICTURE = 8 * 1024 * 1024
 WORKERS = 4  # stories fetched at once
@@ -114,8 +118,13 @@ def save_frame(video_url, at, path):
     return os.path.exists(path) and os.path.getsize(path) > 0
 
 
-def story_slides(story, folder, prefix):
-    """Save up to SLIDES_PER_STORY pictures for one story; returns [{"src", "credit", "post"}]."""
+def slide_budget(seconds):
+    """How many pictures a story of this length should get."""
+    return max(SLIDES_PER_STORY, min(MAX_SLIDES, int(seconds // SECONDS_PER_SLIDE)))
+
+
+def story_slides(story, folder, prefix, limit=SLIDES_PER_STORY):
+    """Save up to `limit` pictures for one story; returns [{"src", "credit", "post"}]."""
     frames = shutil.which("ffmpeg")
     slides, seen = [], set()
 
@@ -124,9 +133,9 @@ def story_slides(story, folder, prefix):
         if saved(os.path.join(folder, name)):
             slides.append({"src": name, "credit": pic["credit"], "post": pic["post"]})
 
-    for post_id in post_ids((story.get("posts") or []) + (story.get("sources") or []), POSTS_PER_STORY):
+    for post_id in post_ids((story.get("posts") or []) + (story.get("sources") or []), max(POSTS_PER_STORY, limit)):
         for pic in post_pictures(post_id):
-            if len(slides) >= SLIDES_PER_STORY:
+            if len(slides) >= limit:
                 return slides
             if pic["url"] in seen:
                 continue
@@ -135,7 +144,7 @@ def story_slides(story, folder, prefix):
             # A few stills from a video tell more of its story than the thumbnail alone.
             if pic["video"] and frames and pic["seconds"] >= 6:
                 for frac in VIDEO_FRAMES:
-                    if len(slides) >= SLIDES_PER_STORY:
+                    if len(slides) >= limit:
                         break
                     add(pic, lambda path: save_frame(pic["video"], pic["seconds"] * frac, path))
         time.sleep(0.3)  # be gentle with the embed service
@@ -155,7 +164,8 @@ def make_slideshow(base, title, stories, timeline):
             return stories[n - 1] if 1 <= n <= len(stories) else {}
 
         with concurrent.futures.ThreadPoolExecutor(WORKERS) as pool:
-            found = list(pool.map(lambda entry: story_slides(story_of(entry[0]), folder, "s%02d" % entry[0])
+            found = list(pool.map(lambda entry: story_slides(story_of(entry[0]), folder, "s%02d" % entry[0],
+                                                             slide_budget(entry[2] - entry[1]))
                                   if story_of(entry[0]) else [], timeline))
         items = []
         for (n, start, end), slides in zip(timeline, found):

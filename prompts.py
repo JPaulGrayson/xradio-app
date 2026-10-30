@@ -136,12 +136,27 @@ Never present the louder side on X as a consensus.
 Write the segment script for a single host, about {words} words.
 {style}
 
-{marks}
+{marks} This segment runs several minutes, so list up to 10 posts here, from both sides, with photos or video \
+where possible.
+
+Always include the "stories" list with exactly one story for this segment, its headline naming the fight itself \
+(for example "Cabinet photo sparks race and merit clash"), never the segment title.
 
 Reply with only a JSON object in a ```json fenced block, shaped like:
 {{"script": "...", "stories": [{{"headline": "...", "sources": ["account name or post URL", "..."], \
 "posts": ["https://x.com/..."], \
 "credibility": "...", "check": "one line: the sides, how lopsided it is on X, and what is established"}}]}}
+"""
+
+# When a segment comes back without its story list: name the story from the script (no search, cheap).
+STORY_FROM_SCRIPT = """Below is the script of one segment of a news radio show. Reply with only a JSON object in \
+a ```json fenced block: {{"headline": "...", "credibility": "...", "check": "..."}}
+- headline: at most 12 words naming the story or fight the segment covers, like a news headline
+- credibility: one of "confirmed", "opinions divided", "facts disputed", "single source"
+- check: one line on the sides and what is established, from the script only
+
+Script:
+{script}
 """
 
 EARLIER_NOTE = """This is the afternoon show. This morning's show already covered:
