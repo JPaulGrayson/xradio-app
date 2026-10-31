@@ -170,7 +170,9 @@ async function load() {
   if (LISTS.length > 1) shows.sort((a, b) => a.edition < b.edition ? 1 : a.edition > b.edition ? -1 : 0);
   if (!shows.length) return message("No slideshow shows yet. The next show (7 AM or 4 PM) will have one.");
   renderList();
-  choose(0, false);
+  // ?show=youtube (or another part, e.g. culture) opens on the newest show of that kind; the YouTube ad uses it.
+  const want = new URLSearchParams(location.search).get("show");
+  choose(Math.max(0, want ? shows.findIndex(s => s.ranking === want) : 0), false);
 }
 
 function renderList() {
