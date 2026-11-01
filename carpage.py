@@ -98,9 +98,9 @@ def cmd_build():
     car = carpage_cfg(cfg)
     site, yt_site = fresh(SITE), fresh(YT_SITE)
     x_shows, yt_shows = [], []
-    for sid, (eid, _date, _half, ranking), show in recent_shows(car["days"]):
+    for sid, (eid, _date, half, ranking), show in recent_shows(car["days"]):
         show = dict(show, id=sid, edition=eid.replace("xradio-", ""), ranking=ranking)
-        if ranking == "youtube":
+        if half == "yt":  # every YouTube show (youtube, ai, conflicts ...) goes on the YouTube site
             public.link_or_copy(os.path.join(c.EPISODES, show["audio"]), os.path.join(yt_site, sid + ".mp3"))
             show["audioUrl"] = car["yt_url"] + sid + ".mp3"
             copy_slides(show, sid, yt_site, car["yt_url"])

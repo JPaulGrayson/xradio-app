@@ -246,6 +246,17 @@ class YouTube(unittest.TestCase):
     def test_yt_edition_names(self):
         self.assertEqual(common.split_episode("xradio-2026-10-28-yt-youtube"),
                          ("xradio-2026-10-28-yt", "2026-10-28", "yt", "youtube"))
+        self.assertEqual(common.split_episode("xradio-2026-10-28-yt-conflicts")[3], "conflicts")
+
+    def test_yt_shows(self):
+        old = {"youtube": {"max_minutes": 40, "topics": [{"title": "Space"}]}}
+        self.assertEqual(youtube.youtube_shows(old), [{"id": "youtube", "name": "YouTube", "max_minutes": 40,
+                                                       "topics": [{"title": "Space"}]}])
+        shows = youtube.youtube_shows(common.load_config())
+        self.assertEqual(len({s["id"] for s in shows}), len(shows))
+        for s in shows:
+            self.assertTrue(common.split_episode(os.path.basename(youtube.show_base(s, dt.datetime(2026, 11, 1)))))
+            self.assertTrue(s["name"] and s["topics"] and all(t.get("query") for t in s["topics"]))
 
 
 class WebServer(unittest.TestCase):

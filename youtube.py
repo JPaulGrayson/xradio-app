@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""XRadio YouTube: a private daily show made from recent YouTube videos, for the car page (web.py).
+"""XRadio YouTube: daily shows made from recent YouTube videos, for the car page (web.py).
 Each video's soundtrack plays in full, with stills taken wherever its picture changes, and a short
-spoken introduction before it. Never published anywhere public (PartyLine skips it).
+spoken introduction before it. PartyLine skips them; carpage.py publishes them to their own site.
 
-  python3 youtube.py           pick today's videos and build the show
-  python3 youtube.py --picks   only pick and check the videos, and print them (no downloads)
+  python3 youtube.py              build each of today's YouTube shows not built yet, one after another
+  python3 youtube.py SHOW         build only that show (its "id": youtube, ai, conflicts ...)
+  python3 youtube.py [SHOW] --picks   only pick and check the videos, and print them (no downloads)
 
-Settings: "youtube" in config.json (topics, lengths). Needs YOUTUBE_API_KEY in .env (searching), and
+Settings: "youtube" in config.json: shared settings, plus "shows", each with an id, name, length and
+topics. A topic has a search "query", "days" back, and optionally a "note" (what it wants, read by the
+judge), "max_minutes"/"min_minutes" for its videos, "count", "strict" and "prefer_channels". Needs YOUTUBE_API_KEY in .env (searching), and
 yt-dlp (downloads; "ytdlp" setting) plus ffmpeg on the machine. Videos without captions are transcribed
 with faster-whisper, if the "whisper_python" setting points at a Python that has it.
 """
@@ -39,7 +42,7 @@ MIN_WORDS = 150  # fewer spoken words than this (music, a silent map) is no use 
 
 JUDGE_PROMPT = """You check YouTube videos for a private daily radio show for {listener}. Today is {today}.
 
-Topic: {topic}
+Topic: {topic}{note}
 Title: {title}
 Channel: {channel}
 Posted: {posted} ({age})
@@ -49,7 +52,8 @@ Transcript ({transcript_note}):
 {transcript}
 
 Judge three things:
-1. Topic. Is the video really about the topic above (not, say, a video game or an ad that shares its words)?
+1. Topic. Is the video really about the topic above, as its note describes (not, say, a video game or an ad \
+that shares its words), and spoken in English? A video in another language is not on topic.
 2. Freshness. Many videos have a new title and cover but are mostly old material. Is the substance new, from \
 the last few days, or recycled older content with a fresh opening? Look for dates, recent events and \
 whether the claims are current.
@@ -96,9 +100,10 @@ def candidates(yt, topic, now, played):
     """Recent videos for one topic, best first. Score: views per hour since posting (what's catching on
     today, not just big channels), halved every half of the topic's freshness window."""
     days = topic.get("days", 2)
+    low, high = topic.get("min_minutes", yt.get("video_min_minutes", 3)), topic.get("max_minutes", yt.get("video_max_minutes", 20))
     found = youtube_get("search", part="id", q=topic["query"], type="video", order="relevance",
                         publishedAfter=(now - dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                        videoDuration="medium", relevanceLanguage="en", regionCode="US",
+                        videoDuration="medium" if high <= 20 else "any", relevanceLanguage="en", regionCode="US",
                         safeSearch="moderate", maxResults=25)
     ids = [it["id"]["videoId"] for it in found.get("items", []) if it.get("id", {}).get("videoId")]
     if not ids:
@@ -109,9 +114,10 @@ def candidates(yt, topic, now, played):
     picks = []
     for v in info.get("items", []):
         sn, secs = v["snippet"], seconds_of(v["contentDetails"].get("duration"))
-        if (v["id"] in played or sn.get("liveBroadcastContent", "none") != "none"
+        lang = sn.get("defaultAudioLanguage") or sn.get("defaultLanguage") or "en"
+        if (v["id"] in played or sn.get("liveBroadcastContent", "none") != "none" or not lang.startswith("en")
                 or sn["channelTitle"].lower() in blocked
-                or not yt.get("video_min_minutes", 3) * 60 <= secs <= yt.get("video_max_minutes", 20) * 60):
+                or not low * 60 <= secs <= high * 60):
             continue
         hours = max(2.0, (now - parse_time(sn["publishedAt"])).total_seconds() / 3600)
         views = int(v.get("statistics", {}).get("viewCount", 0))
@@ -204,7 +210,8 @@ def transcribe_start(yt, vid, work, seconds=180):
 def judge(cfg, topic, video, transcript, note, today):
     prompt = JUDGE_PROMPT.format(
         listener=cfg.get("listener_name", "the listener"), today=today.strftime("%A, %B %-d, %Y"),
-        topic=topic["title"], title=video["title"], channel=video["channel"], posted=video["posted"][:16],
+        topic=topic["title"], note="\nWhat this topic wants: " + topic["note"] if topic.get("note") else "",
+        title=video["title"], channel=video["channel"], posted=video["posted"][:16],
         age=age_words(video["hours"]), description=video["description"][:600].replace("\n", " "),
         transcript=transcript[:12000] or "(none available: judge from the title and description, cautiously)",
         transcript_note=note, strict=STRICT_HEALTH if topic.get("strict") else "")
@@ -218,12 +225,19 @@ def acceptable(topic, verdict):
     return verdict.get("credibility") == "solid" or (verdict.get("credibility") == "mixed" and not topic.get("strict"))
 
 
-def pick_videos(cfg, now, work):
+def youtube_shows(cfg):
+    """The YouTube shows in config.json; older configs have a single show's "topics" instead."""
+    yt = cfg["youtube"]
+    return yt.get("shows") or [{"id": "youtube", "name": "YouTube", "max_minutes": yt.get("max_minutes", 60),
+                                "topics": yt["topics"]}]
+
+
+def pick_videos(cfg, show, now, work):
     """One video per topic slot ("count" per topic, default 1), each checked for freshness and credibility."""
     yt = cfg["youtube"]
     played = read_played()
-    chosen, used_channels, budget = [], set(), yt.get("max_minutes", 60) * 60
-    for topic in yt["topics"]:
+    chosen, used_channels, budget = [], set(), show.get("max_minutes", 60) * 60
+    for topic in show["topics"]:
         wanted = topic.get("count", 1)
         found = 0
         tried = 0
@@ -363,9 +377,13 @@ def save_thumbnail(url, path):
     return True
 
 
-def build_show(cfg, now, videos, work):
+def show_base(show, now):
+    return os.path.join(EPISODES, "xradio-%s-yt-%s" % (now.date().isoformat(), show["id"]))
+
+
+def build_show(cfg, show, now, videos, work):
     day = now.strftime("%A, %B %-d")
-    base = os.path.join(EPISODES, "xradio-%s-yt-youtube" % now.date().isoformat())
+    base = show_base(show, now)
     folder = base + "-slides"
     shutil.rmtree(folder, ignore_errors=True)
     os.makedirs(folder)
@@ -374,10 +392,11 @@ def build_show(cfg, now, videos, work):
     total_min = round(sum(v["seconds"] for v in videos) / 60)
     pieces, stories, at = [], [], 0.0
 
-    opening = "This is X Radio YouTube for %s: %d videos, about %d minutes." % (day, len(videos), total_min)
+    opening = "This is X Radio, %s, for %s: %d videos, about %d minutes." % (show["name"], day, len(videos),
+                                                                              total_min)
     secs = speak_wav(cfg, opening, os.path.join(work, "intro-0.wav"))
     pieces.append(os.path.join(work, "intro-0.wav"))
-    title = "YouTube: %s" % now.strftime("%A, %B %-d, %Y")
+    title = "%s: %s" % (show["name"], now.strftime("%A, %B %-d, %Y"))
     stories.append({"n": 0, "segment": "", "headline": title, "credibility": "", "start": 0.0, "end": secs,
                     "slides": []})
     at = secs
@@ -453,24 +472,42 @@ def main():
         sys.exit('No "youtube" settings in config.json.')
     now = dt.datetime.now(dt.timezone.utc)
     local = dt.datetime.now()
-    work = tempfile.mkdtemp(prefix="xradio-yt-")
-    try:
-        videos = pick_videos(cfg, now, work)
-        print("\nPicked %d videos, %.0f minutes:" % (len(videos), sum(v["seconds"] for v in videos) / 60))
-        for v in videos:
-            print("- %-22s %s (%s, %d min, %s)" % (v["topic"], v["title"], v["channel"], v["seconds"] // 60,
-                                                  age_words(v["hours"])))
-        if "--picks" in sys.argv[1:] or not videos:
-            return
-        build_show(cfg, local, videos, work)
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    picks_only = "--picks" in sys.argv[1:]
+    shows = [s for s in youtube_shows(cfg) if not args or s["id"] in args]
+    if not shows:
+        sys.exit("No YouTube show called %s. Shows: %s" % (
+            " ".join(args), ", ".join(s["id"] for s in youtube_shows(cfg))))
+    built = failed = 0
+    for show in shows:
+        if not picks_only and not args and os.path.exists(show_base(show, local) + ".mp3"):
+            print("%s: already built today" % show["name"], flush=True)
+            continue
+        print("\n===== %s =====" % show["name"], flush=True)
+        work = tempfile.mkdtemp(prefix="xradio-yt-")
+        try:  # one show's problem never stops the next one
+            videos = pick_videos(cfg, show, now, work)
+            print("\nPicked %d videos, %.0f minutes:" % (len(videos), sum(v["seconds"] for v in videos) / 60))
+            for v in videos:
+                print("- %-22s %s (%s, %d min, %s)" % (v["topic"], v["title"], v["channel"], v["seconds"] // 60,
+                                                      age_words(v["hours"])))
+            if videos and not picks_only:
+                build_show(cfg, show, local, videos, work)
+                built += 1
+        except Exception as e:  # noqa: BLE001
+            print("%s failed (%s: %s)" % (show["name"], type(e).__name__, e), flush=True)
+            failed += 1
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+    if built:
         prune(cfg, local.date())
         if cfg.get("carpage", {}).get("repo"):
             try:  # the public car page is an extra: a problem there never fails the show
                 carpage.cmd_publish()
             except (Exception, SystemExit) as e:  # noqa: BLE001
                 print("Public car page skipped (%s: %s)" % (type(e).__name__, e), flush=True)
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
+    if failed:
+        sys.exit("%d YouTube show(s) failed; a retry builds only those" % failed)
 
 
 if __name__ == "__main__":

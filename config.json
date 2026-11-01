@@ -184,54 +184,247 @@
     }
   ],
   "youtube": {
-    "max_minutes": 60,
     "video_min_minutes": 3,
     "video_max_minutes": 10,
     "ytdlp": "~/yt-venv/bin/yt-dlp",
     "whisper_python": "~/yt-venv/bin/python",
     "prefer_channels": [],
     "block_channels": [],
-    "topics": [
+    "shows": [
       {
-        "title": "AI and technology",
-        "query": "AI news",
-        "days": 2
+        "id": "youtube",
+        "name": "YouTube",
+        "max_minutes": 60,
+        "topics": [
+          {
+            "title": "AI and technology",
+            "query": "AI news",
+            "days": 2,
+            "note": "News about AI and technology companies, products and research. Not tutorials, get-rich-with-AI pitches or tool ads.",
+            "prefer_channels": [
+              "AI Explained",
+              "Two Minute Papers",
+              "Bloomberg Technology"
+            ]
+          },
+          {
+            "title": "Space",
+            "query": "SpaceX|Starship|NASA|astronomy",
+            "days": 3,
+            "note": "Real spaceflight and astronomy: launches, missions, discoveries. Not video games, movies, TV shows or science fiction.",
+            "prefer_channels": [
+              "NASA",
+              "SpaceX",
+              "Scott Manley",
+              "Everyday Astronaut",
+              "NASASpaceflight"
+            ]
+          },
+          {
+            "title": "Science breakthroughs",
+            "query": "science breakthrough|scientists discover",
+            "days": 7,
+            "note": "A new study or discovery from the last few weeks, explained. Not retellings of old mysteries or documentaries about the past.",
+            "prefer_channels": [
+              "NOVA PBS Official",
+              "Quanta Magazine",
+              "SciShow"
+            ]
+          },
+          {
+            "title": "Health and longevity",
+            "query": "new study health|longevity research|aging study",
+            "days": 7,
+            "strict": true,
+            "note": "A new study or trial from the last month, explained by doctors or researchers. Not supplement or product pitches, and not general advice restated."
+          },
+          {
+            "title": "Russia and Ukraine",
+            "query": "Ukraine Russia war",
+            "days": 1,
+            "note": "News reporting on the war: fighting, strikes, diplomacy. Prefer straight reporting over opinion.",
+            "prefer_channels": [
+              "Reuters",
+              "Associated Press",
+              "PBS NewsHour",
+              "BBC News"
+            ]
+          },
+          {
+            "title": "The US and Iran",
+            "query": "Iran United States",
+            "days": 1,
+            "note": "News reporting on the US and Iran: military moves, talks, sanctions. Prefer straight reporting over opinion.",
+            "prefer_channels": [
+              "Reuters",
+              "Associated Press",
+              "PBS NewsHour",
+              "BBC News"
+            ]
+          },
+          {
+            "title": "Major news",
+            "query": "news today",
+            "days": 1,
+            "note": "Straight reporting of the day's biggest story from a news outlet. Not opinion shows, panel arguments or commentary channels.",
+            "prefer_channels": [
+              "Reuters",
+              "Associated Press",
+              "PBS NewsHour",
+              "BBC News"
+            ]
+          },
+          {
+            "title": "Culture",
+            "query": "culture war",
+            "days": 3,
+            "note": "Arguments about society and values (schools, speech, religion, identity, the media). Not video-game sales, entertainment gossip or reviews of games, films or shows."
+          }
+        ]
       },
       {
-        "title": "Space",
-        "query": "SpaceX|Starship|NASA|astronomy",
-        "days": 3
+        "id": "ai",
+        "name": "YouTube AI",
+        "max_minutes": 35,
+        "topics": [
+          {
+            "title": "AI news",
+            "query": "AI news",
+            "days": 2,
+            "note": "The week's news from AI companies: launches, deals, people, money. Not tutorials, how-to guides, get-rich-with-AI pitches or tool advertisements.",
+            "prefer_channels": [
+              "AI Explained",
+              "Bloomberg Technology"
+            ]
+          },
+          {
+            "title": "New AI models and tools",
+            "query": "new AI model|AI model release|AI launch",
+            "days": 3,
+            "note": "What a newly released AI model or product can do, with tests or demonstrations. Not tutorials, how-to guides, get-rich-with-AI pitches or tool advertisements."
+          },
+          {
+            "title": "Robotics",
+            "query": "humanoid robot|Optimus robot|robotics news",
+            "days": 4,
+            "note": "Real robots and robotics companies: Tesla Optimus, Figure, Boston Dynamics and others. Not toys, games or films."
+          },
+          {
+            "title": "AI at work",
+            "query": "AI layoffs|AI workforce study|AI replacing jobs news",
+            "days": 4,
+            "note": "How AI is changing jobs, companies and industries, with real examples or data. Not tutorials, how-to guides, get-rich-with-AI pitches or tool advertisements."
+          },
+          {
+            "title": "AI research explained",
+            "query": "AI research paper|AI breakthrough",
+            "days": 7,
+            "note": "A recent AI research result explained clearly. Not tutorials, how-to guides, get-rich-with-AI pitches or tool advertisements.",
+            "prefer_channels": [
+              "Two Minute Papers",
+              "AI Explained"
+            ]
+          },
+          {
+            "title": "AI and society",
+            "query": "AI regulation|AI safety|AI education",
+            "days": 4,
+            "note": "AI's effect on society: rules and laws, safety, schools, culture. Balanced reporting or analysis, not alarmism."
+          }
+        ]
       },
       {
-        "title": "Science breakthroughs",
-        "query": "science breakthrough|scientists discover",
-        "days": 7
-      },
-      {
-        "title": "Health and longevity",
-        "query": "longevity|aging research|health study",
-        "days": 7,
-        "strict": true
-      },
-      {
-        "title": "Russia and Ukraine",
-        "query": "Ukraine Russia war",
-        "days": 1
-      },
-      {
-        "title": "The US and Iran",
-        "query": "Iran United States",
-        "days": 1
-      },
-      {
-        "title": "Major news",
-        "query": "news today",
-        "days": 1
-      },
-      {
-        "title": "Culture",
-        "query": "culture war",
-        "days": 3
+        "id": "conflicts",
+        "name": "YouTube World Conflicts",
+        "max_minutes": 35,
+        "topics": [
+          {
+            "title": "Ukraine: the front line",
+            "query": "Ukraine front line|Ukraine war update",
+            "days": 2,
+            "note": "The latest fighting, strikes and battlefield changes in Ukraine, from correspondents or careful analysts. Maps welcome. If the video gives one side's view (a government, its army or its media), say so in the summary.",
+            "prefer_channels": [
+              "Reuters",
+              "Associated Press",
+              "BBC News",
+              "DW News",
+              "Sky News",
+              "Times Radio",
+              "The Economist",
+              "Al Jazeera English",
+              "PBS NewsHour"
+            ]
+          },
+          {
+            "title": "Ukraine: diplomacy",
+            "query": "Ukraine peace talks|Ukraine Russia negotiations|Ukraine aid",
+            "days": 3,
+            "note": "Talks, ceasefire efforts, aid and sanctions around the Ukraine war. If the video gives one side's view (a government, its army or its media), say so in the summary.",
+            "prefer_channels": [
+              "Reuters",
+              "Associated Press",
+              "BBC News",
+              "DW News",
+              "Sky News",
+              "Times Radio",
+              "The Economist",
+              "Al Jazeera English",
+              "PBS NewsHour"
+            ]
+          },
+          {
+            "title": "Iran: military",
+            "query": "Iran military|Iran Israel strike|Iran US forces",
+            "days": 2,
+            "note": "Military moves involving Iran, Israel and the US: strikes, forces, threats. If the video gives one side's view (a government, its army or its media), say so in the summary.",
+            "prefer_channels": [
+              "Reuters",
+              "Associated Press",
+              "BBC News",
+              "DW News",
+              "Sky News",
+              "Times Radio",
+              "The Economist",
+              "Al Jazeera English",
+              "PBS NewsHour"
+            ]
+          },
+          {
+            "title": "Iran: politics and diplomacy",
+            "query": "Iran talks|Iran sanctions|inside Iran",
+            "days": 3,
+            "note": "Iran's diplomacy, sanctions, and what is happening inside Iran. If the video gives one side's view (a government, its army or its media), say so in the summary.",
+            "prefer_channels": [
+              "Reuters",
+              "Associated Press",
+              "BBC News",
+              "DW News",
+              "Sky News",
+              "Times Radio",
+              "The Economist",
+              "Al Jazeera English",
+              "PBS NewsHour"
+            ]
+          },
+          {
+            "title": "Deep explainer",
+            "query": "Ukraine war analysis|Iran war analysis|war explained",
+            "days": 7,
+            "max_minutes": 20,
+            "note": "One careful, longer explainer on the Ukraine or Iran conflicts by an analyst or correspondent: what is happening, why it matters, what may come next. Not hype or prediction-mongering. If the video gives one side's view (a government, its army or its media), say so in the summary.",
+            "prefer_channels": [
+              "Reuters",
+              "Associated Press",
+              "BBC News",
+              "DW News",
+              "Sky News",
+              "Times Radio",
+              "The Economist",
+              "Al Jazeera English",
+              "PBS NewsHour"
+            ]
+          }
+        ]
       }
     ],
     "keep_days": 7
