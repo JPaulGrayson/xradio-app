@@ -156,8 +156,8 @@ def build_script(cfg, now, ranking, recap=None, earlier=None):
         if not seg_stories and data.get("script"):
             # The researcher wrote the segment but left out its story list: keep it as one story, with the
             # posts it cited, so the slideshow and public page still have its pictures and posts.
-            seg_stories = [dict(story_from_script(cfg, data["script"], seg["title"]), sources=[],
-                                posts=[u for u in dict.fromkeys(urls) if slides.POST_ID_RE.search(u)][:slides.MAX_SLIDES])]
+            cited = [u for u in dict.fromkeys(urls) if slides.POST_ID_RE.search(u)]
+            seg_stories = [dict(story_from_script(cfg, data["script"], seg["title"], cited), sources=[])]
         parts.append((seg["title"], renumber_stories(str(data.get("script", "")).strip(), len(stories), len(seg_stories))))
         stories += [dict(st, segment=seg["title"]) for st in seg_stories]
         avoid += [st["headline"] for st in seg_stories if st.get("headline")]
@@ -322,17 +322,22 @@ def cmd_program():
             print("Public car page skipped (%s: %s)" % (type(e).__name__, e), flush=True)
 
 
-def story_from_script(cfg, script, title):
-    """Headline, rating and check line for a segment Grok returned without its story list. Without them the
-    slideshow showed the segment title ("The main event") and later segments couldn't avoid its topic."""
+def story_from_script(cfg, script, title, cited=()):
+    """Headline, rating, check line and posts for a segment Grok returned without its story list. Without
+    them the slideshow showed the segment title ("The main event") and later segments couldn't avoid its
+    topic. cited: every post the search touched, some on other topics; Grok keeps the ones on this story."""
+    cited = list(cited)[:40]
+    listing = "\n".join(("%d. %s %s" % (i, u, slides.post_summary(u))).strip()
+                         for i, u in enumerate(cited, 1)) or "(none)"
     try:
-        text, _, _ = grok(cfg, prompts.STORY_FROM_SCRIPT.format(script=script[:12000]))
+        text, _, _ = grok(cfg, prompts.STORY_FROM_SCRIPT.format(script=script[:12000], posts=listing))
         data = parse_json_block(text) or {}
     except Exception as e:  # noqa: BLE001 - the segment itself is fine; only its label is missing
         print("Couldn't name the segment's story (%s); using its title" % e, flush=True)
         data = {}
+    picked = [cited[n - 1] for n in data.get("posts") or [] if isinstance(n, int) and 1 <= n <= len(cited)]
     return {"headline": str(data.get("headline") or title), "credibility": str(data.get("credibility") or ""),
-            "check": str(data.get("check") or "")}
+            "check": str(data.get("check") or ""), "posts": (picked or cited)[:slides.MAX_SLIDES]}
 
 
 def cmd_keys():

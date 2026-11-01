@@ -150,13 +150,17 @@ Reply with only a JSON object in a ```json fenced block, shaped like:
 
 # When a segment comes back without its story list: name the story from the script (no search, cheap).
 STORY_FROM_SCRIPT = """Below is the script of one segment of a news radio show. Reply with only a JSON object in \
-a ```json fenced block: {{"headline": "...", "credibility": "...", "check": "..."}}
+a ```json fenced block: {{"headline": "...", "credibility": "...", "check": "...", "posts": [1, 4]}}
 - headline: at most 12 words naming the story or fight the segment covers, like a news headline
 - credibility: one of "confirmed", "opinions divided", "facts disputed", "single source"
 - check: one line on the sides and what is established, from the script only
+- posts: the numbers of the posts below that are about this story (the people, event or images the script talks about), most telling first; leave out posts on other topics
 
 Script:
 {script}
+
+Posts the researcher looked at:
+{posts}
 """
 
 EARLIER_NOTE = """This is the afternoon show. This morning's show already covered:

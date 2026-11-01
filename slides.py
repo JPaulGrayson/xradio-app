@@ -12,6 +12,11 @@ import urllib.request
 
 from common import QUICK_WAITS, fetch, try_get, write_json
 
+try:
+    from PIL import Image, ImageDraw, ImageFont, ImageStat
+except ImportError:  # without Pillow: no quote cards and no duplicate check, pictures still work
+    Image = None
+
 # X's embedded-post service (what embedded posts on web pages use): public posts only, no key needed.
 EMBED_URL = "https://cdn.syndication.twimg.com/tweet-result?id=%s&token=a"
 POST_ID_RE = re.compile(r"(?:x|twitter)\.com/[^/\s]+/status/(\d+)")
@@ -28,6 +33,14 @@ WORKERS = 4  # stories fetched at once
 # Link-card picture names, largest useful first (news posts usually carry a card instead of a photo).
 CARD_IMAGES = ("photo_image_full_size_original", "summary_photo_image_original", "thumbnail_image_original",
                "photo_image_full_size_large", "summary_photo_image_large", "thumbnail_image_large")
+# Pictures closer than this (bits out of 64 in a difference hash) count as the same picture: a video's
+# thumbnail and its stills of one talking head, or the same photo quoted by several posts.
+SAME_PICTURE = 10
+# Text posts become quote cards when a story is short of pictures (a fight in replies is mostly text).
+QUOTE_FONTS = ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/System/Library/Fonts/Supplemental/Arial.ttf")
+QUOTE_BOLD = ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+              "/System/Library/Fonts/Supplemental/Arial Bold.ttf")
+QUOTE_MIN, QUOTE_MAX = 25, 280  # characters of post text worth a card, and how much of it fits
 
 _posts, _lock = {}, threading.Lock()
 
@@ -118,6 +131,80 @@ def save_frame(video_url, at, path):
     return os.path.exists(path) and os.path.getsize(path) > 0
 
 
+def picture_hash(path):
+    """A 64-bit difference hash of a picture, or None if it's nearly blank (a black video frame)."""
+    try:
+        with Image.open(path) as im:
+            gray = im.convert("L")
+            if ImageStat.Stat(gray).stddev[0] < 12:
+                return None
+            px = list(gray.resize((9, 8)).getdata())
+    except OSError:
+        return None
+    return sum(1 << i for i in range(64) if px[i // 8 * 9 + i % 8] > px[i // 8 * 9 + i % 8 + 1])
+
+
+def post_summary(link):
+    """'(Name: first words of the post)' for a post link, so a list of bare links can be judged; "" if gone."""
+    ids = post_ids([link])
+    d = post_data(ids[0]) if ids else None
+    if not d:
+        return ""
+    text = re.sub(r"\s+", " ", re.sub(r"https?://\S+", "", d.get("text") or "")).strip()
+    return "(%s: %s)" % ((d.get("user") or {}).get("name", ""), text[:140])
+
+
+def post_quote(post_id):
+    """(name, text) of a post worth a quote card, or None: no links, @-replies or very short posts."""
+    d = post_data(post_id)
+    if not d or d.get("possibly_sensitive") or (d.get("user") or {}).get("screen_name", "").lower() == "grok":
+        return None  # Grok's answers to users aren't anyone's voice in the fight
+    text = re.sub(r"https?://\S+", "", plain(d.get("text") or ""))
+    text = re.sub(r"^(@\w+\s+)+", "", text.strip())
+    text = re.sub(r"\s*\n\s*", " ", text).strip()
+    if len(text) < QUOTE_MIN:
+        return None
+    if len(text) > QUOTE_MAX:
+        text = text[:QUOTE_MAX].rsplit(" ", 1)[0] + " ..."
+    return plain((d.get("user") or {}).get("name", "")).strip(), text
+
+
+def plain(text):
+    """Text without emoji and flags, which the card fonts would draw as empty boxes."""
+    return re.sub("[\U00010000-\U0010FFFF\u2600-\u27BF\uFE0F\u200D]", "", text)
+
+
+def first_font(paths, size):
+    for p in paths:
+        if os.path.exists(p):
+            return ImageFont.truetype(p, size)
+    return ImageFont.load_default()
+
+
+def save_quote(name, text, path):
+    """A 1280x720 card: the speaker's name and their words, readable at a glance on the car screen."""
+    im = Image.new("RGB", (1280, 720), (18, 25, 34))
+    draw = ImageDraw.Draw(im)
+    size = 60 if len(text) < 120 else 50 if len(text) < 200 else 44
+    font, bold = first_font(QUOTE_FONTS, size), first_font(QUOTE_BOLD, 40)
+    lines, line = [], ""
+    for word in text.split():
+        if line and draw.textlength(line + " " + word, font=font) > 1120:
+            lines.append(line)
+            line = word
+        else:
+            line = (line + " " + word).strip()
+    lines.append(line)
+    gap = int(size * 1.3)
+    # Centered in the top two-thirds: the page lays the headline and controls over the bottom third.
+    y = max(40, (480 - (len(lines) * gap + 90)) // 2)
+    draw.text((80, y), name, font=bold, fill=(96, 165, 250))
+    for i, ln in enumerate(lines):
+        draw.text((80, y + 90 + i * gap), ln, font=font, fill=(238, 242, 246))
+    im.save(path, quality=88)
+    return True
+
+
 def slide_budget(seconds):
     """How many pictures a story of this length should get."""
     return max(SLIDES_PER_STORY, min(MAX_SLIDES, int(seconds // SECONDS_PER_SLIDE)))
@@ -126,14 +213,23 @@ def slide_budget(seconds):
 def story_slides(story, folder, prefix, limit=SLIDES_PER_STORY):
     """Save up to `limit` pictures for one story; returns [{"src", "credit", "post"}]."""
     frames = shutil.which("ffmpeg")
-    slides, seen = [], set()
+    slides, seen, hashes = [], set(), []
 
-    def add(pic, saved):
+    def add(pic, saved, check=True):
         name = "%s-%d.jpg" % (prefix, len(slides) + 1)
-        if saved(os.path.join(folder, name)):
-            slides.append({"src": name, "credit": pic["credit"], "post": pic["post"]})
+        path = os.path.join(folder, name)
+        if not saved(path):
+            return
+        if Image and check:  # skip blank frames and repeats of a picture already in this story
+            h = picture_hash(path)
+            if h is None or any(bin(h ^ k).count("1") <= SAME_PICTURE for k in hashes):
+                os.remove(path)
+                return
+            hashes.append(h)
+        slides.append({"src": name, "credit": pic["credit"], "post": pic["post"]})
 
-    for post_id in post_ids((story.get("posts") or []) + (story.get("sources") or []), max(POSTS_PER_STORY, limit)):
+    ids = post_ids((story.get("posts") or []) + (story.get("sources") or []), max(POSTS_PER_STORY, limit))
+    for post_id in ids:
         for pic in post_pictures(post_id):
             if len(slides) >= limit:
                 return slides
@@ -148,6 +244,14 @@ def story_slides(story, folder, prefix, limit=SLIDES_PER_STORY):
                         break
                     add(pic, lambda path: save_frame(pic["video"], pic["seconds"] * frac, path))
         time.sleep(0.3)  # be gentle with the embed service
+    # Still short (text replies quoting one photo): show what the posts say, in the order Grok listed them.
+    for post_id in ids if Image and len(slides) < min(limit, SLIDES_PER_STORY) else []:
+        if len(slides) >= limit:
+            break
+        quote = post_quote(post_id)
+        if quote:
+            add({"credit": quote[0], "post": "https://x.com/i/status/%s" % post_id},
+                lambda path: save_quote(quote[0], quote[1], path), check=False)
     return slides
 
 
