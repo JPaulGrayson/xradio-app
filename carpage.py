@@ -69,9 +69,11 @@ def copy_slides(show, sid, dest, url_prefix):
 def public_page(cfg, lists):
     pub, page = public.public_cfg(cfg), open(PAGE).read()
     links = ['<a class="show" href="%s"><div class="t">%s</div><div class="d">%s</div></a>' % args for args in (
+        (pub.get("base_url"), "Read along", "This show's stories, fact checks and original posts"),
         (pub.get("feedback_url"), "Send feedback", "Tell us what worked and what broke"),
         (pub.get("home_url"), "More from JPG Apps", "PartyLine, Quack, Turai and more"),
     ) if args[0]]
+    links[0] = links[0].replace('<a class="show"', '<a class="show" id="readAlong"', 1) if pub.get("base_url") else links[0]
     page = re.sub(r"<!-- private -->.*?<!-- /private -->", "\n  ".join(links), page, flags=re.S)
     page = page.replace("<body>", '<body data-lists="%s">' % " ".join(lists), 1)
     if pub.get("goatcounter"):
@@ -111,6 +113,7 @@ def cmd_build():
         if ranking not in c.PROGRAM or not os.path.isfile(os.path.join(public.SITE, part)):
             continue  # PartyLine doesn't have it (yet), so there'd be nothing to play
         show["audioUrl"] = "../partyline/" + part
+        show["readUrl"] = "../partyline/e/%s/#part%d" % (show["edition"], c.PROGRAM.index(ranking) + 1)
         copy_slides(show, sid, site, "")
         x_shows.append(show)
     x_shows.sort(key=lambda s: c.PROGRAM.index(s["ranking"]))

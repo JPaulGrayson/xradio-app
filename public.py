@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""PartyLine for X: public pages for XRadio's shows, for sharing on X.
+"""XRadio Read-Along (formerly PartyLine for X): public pages for XRadio's shows, for reading along and sharing
+on X. Each story with its fact check and the original posts, plus the audio. Same address as before (/partyline).
 
   python3 public.py build      rebuild site/ from the episodes of the last few days that have slideshows
   python3 public.py publish    build, then upload site/ to GitHub Pages (replaces what's there)
@@ -33,7 +34,7 @@ LOOKUPS_PER_STORY = EMBEDS_PER_STORY + 2  # a spare or two, for posts that are g
 
 
 def public_cfg(cfg):
-    p = dict({"name": "PartyLine for X", "days": 7, "audio": True}, **cfg.get("public", {}))
+    p = dict({"name": "XRadio Read-Along", "days": 7, "audio": True}, **cfg.get("public", {}))
     p["base_url"] = p.get("base_url", "").rstrip("/")
     return p
 
@@ -42,6 +43,8 @@ def extras(pub):
     """Footer links (feedback form, JPG Apps home) and the visitor counter, each only when config sets it."""
     e = html.escape
     links = []
+    if pub.get("car_url"):
+        links.append('<a href="%s">Car view (photo slideshow)</a>' % e(pub["car_url"]))
     if pub.get("feedback_url"):
         links.append('<a href="%s">Send feedback</a>' % e(pub["feedback_url"]))
     if pub.get("home_url"):
@@ -402,7 +405,7 @@ li a {{ display: block; padding: 16px; border-radius: 12px; background: #121922;
 </head>
 <body><main>
 <h1>{name}</h1>
-<p>The day's news and debates from X, read aloud twice a day, with the original posts. Independent; not affiliated with X Corp.</p>
+<p>XRadio's shows to read along with: every story with its fact check and the original posts on X, plus the audio. Independent; not affiliated with X Corp.</p>
 <ul>
 {rows}
 </ul>

@@ -193,6 +193,9 @@ function choose(i, play) {
   current = i;
   const s = shows[i];
   $("showTitle").textContent = s.title;
+  // Public page: "Read along" opens this show's Read-Along page (YouTube shows have none: the list of shows).
+  const read = $("readAlong");
+  if (read) read.href = s.readUrl || read.dataset.home || (read.dataset.home = read.href);
   audio.src = s.audioUrl || "media/" + encodeURIComponent(s.audio);
   story = null; slideKey = "";
   const saved = parseFloat(recall("pos:" + s.id));

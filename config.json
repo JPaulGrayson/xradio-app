@@ -144,8 +144,9 @@
   ],
   "slideshow": true,
   "public": {
-    "name": "PartyLine for X",
+    "name": "XRadio Read-Along",
     "base_url": "https://jpaulgrayson.github.io/partyline",
+    "car_url": "https://jpaulgrayson.github.io/xradio/",
     "days": 7,
     "audio": true,
     "drafts": 3,
