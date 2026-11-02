@@ -245,9 +245,12 @@ class YouTube(unittest.TestCase):
         self.assertIsNone(carpage.pick_cover({"stories": show["stories"][:3]}))
         stills = [{"url": "%d.jpg" % i, "at": i} for i in range(6)]
         self.assertEqual(carpage.pick_cover({"stories": [story(1, "Robots", stills)]})["url"], "2.jpg")
-        newest = [{"cover": None}, {"title": "T", "ranking": "ai", "duration": 9, "cover": pic, "stories": [story(0, "", []), story(1, "", [])]}]
+        one = dict(story(1, "Robots", [card, pic]), start=9)
+        newest = [{"cover": None}, {"id": "x", "title": "T", "ranking": "ai", "duration": 9, "audioUrl": "a.mp3", "cover": pic,
+                                    "stories": [dict(story(0, "", []), start=0), one]}]
         self.assertEqual(carpage.latest_show(newest)["ranking"], "ai")
-        self.assertEqual(carpage.latest_show(newest)["stories"], 1)
+        self.assertEqual(carpage.latest_show(newest)["chapters"],
+                         [{"start": 9, "headline": "Robots", "url": "a.jpg", "credit": None, "site": None}])
         self.assertIsNone(carpage.latest_show(newest[:1]))
 
     def test_only_fresh_and_credible_videos_pass(self):
@@ -263,6 +266,25 @@ class YouTube(unittest.TestCase):
         self.assertEqual(common.split_episode("xradio-2026-10-28-yt-youtube"),
                          ("xradio-2026-10-28-yt", "2026-10-28", "yt", "youtube"))
         self.assertEqual(common.split_episode("xradio-2026-10-28-yt-conflicts")[3], "conflicts")
+
+    def test_yt_top_up_prefers_empty_topics_and_new_channels(self):
+        v = lambda i, channel, topic: {"id": i, "channel": channel, "topic": topic}
+        chosen = [v("a", "APT", "Iran")]
+        extra = [v("b", "APT", "Ukraine"), v("c", "BBC", "Iran"), v("d", "DW", "Ukraine"), v("e", "PBS", "Ukraine")]
+        self.assertEqual([x["id"] for x in youtube.top_up(chosen, extra, 3)], ["d", "e"])
+        self.assertEqual(len(chosen), 3)
+        self.assertEqual(youtube.top_up(chosen, extra, 0), [])
+
+    def test_yt_trusted_candidates_match_titles_and_allow_short_clips(self):
+        now = dt.datetime(2026, 11, 2, tzinfo=dt.timezone.utc)
+        rec = lambda i, title, secs: {"id": i, "snippet": {"title": title, "channelTitle": "BBC News",
+                                                          "publishedAt": "2026-11-01T12:00:00Z"},
+                                      "contentDetails": {"duration": "PT%dS" % secs}, "statistics": {"viewCount": "9"}}
+        uploads = [rec("a", "Iran talks resume", 150), rec("b", "Weather in Leeds", 150), rec("c", "Iran clip", 30)]
+        yt = {"trusted_min_minutes": 2, "video_min_minutes": 3, "video_max_minutes": 10}
+        found = youtube.trusted_candidates(yt, {"match": "iran", "days": 3}, uploads, now, {})
+        self.assertEqual([v["id"] for v in found], ["a"])
+        self.assertEqual(youtube.trusted_candidates(yt, {"days": 3}, uploads, now, {}), [])
 
     def test_yt_shows(self):
         old = {"youtube": {"max_minutes": 40, "topics": [{"title": "Space"}]}}

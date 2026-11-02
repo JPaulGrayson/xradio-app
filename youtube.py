@@ -9,7 +9,8 @@ spoken introduction before it. PartyLine skips them; carpage.py publishes them t
 
 Settings: "youtube" in config.json: shared settings, plus "shows", each with an id, name, length and
 topics. A topic has a search "query", "days" back, and optionally a "note" (what it wants, read by the
-judge), "max_minutes"/"min_minutes" for its videos, "count", "strict" and "prefer_channels". Needs YOUTUBE_API_KEY in .env (searching), and
+judge), "max_minutes"/"min_minutes" for its videos, "count", "strict", "prefer_channels" and "match" (a title
+pattern for the show's "trusted" channels: @handles tried before searching; "min_videos" tops a short show up). Needs YOUTUBE_API_KEY in .env (searching), and
 yt-dlp (downloads; "ytdlp" setting) plus ffmpeg on the machine. Videos without captions are transcribed
 with faster-whisper, if the "whisper_python" setting points at a Python that has it.
 """
@@ -37,6 +38,7 @@ RATE = 44100  # every piece is converted to this, mono, so the pieces join exact
 MIN_SLIDE = 8  # seconds; the car page keeps each picture up at least this long
 FILL_GAP = 40  # seconds without a scene change before an extra still is taken
 CANDIDATES = 3  # videos checked per topic before giving up on it
+TRUSTED_UPLOADS = 30  # newest uploads to look through per trusted channel
 SCENE = 0.3  # ffmpeg scene-change threshold (0-1); lower takes more pictures
 MIN_WORDS = 150  # fewer spoken words than this (music, a silent map) is no use in the car
 
@@ -69,8 +71,9 @@ Reply with only a JSON object:
  "summary": "one plain sentence, under 25 words, saying what the video is about, for a radio host to read \
 before it plays; no hype, no channel name"}}"""
 
-STRICT_HEALTH = """ This is health and longevity, where hype is common: be strict. A video that sells a product \
-or supplement, overstates one small study, or presents old findings as breakthroughs is "dubious"."""
+STRICT = """ Hype is common on this topic: be strict. A video that sells a product or supplement, overstates one \
+small study, presents old findings as breakthroughs, or leans on a leak, rumor or sensational title that its \
+content doesn't back up is "dubious"."""
 
 
 # ---------- searching ----------
@@ -96,23 +99,22 @@ def parse_time(stamp):
     return dt.datetime.strptime(stamp[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=dt.timezone.utc)
 
 
-def candidates(yt, topic, now, played):
-    """Recent videos for one topic, best first. Score: views per hour since posting (what's catching on
+def video_details(ids):
+    """The API's full record for each video id (50 per request, the API's limit)."""
+    items = []
+    for i in range(0, len(ids), 50):
+        items += youtube_get("videos", part="snippet,contentDetails,statistics", id=",".join(ids[i:i + 50])).get("items", [])
+    return items
+
+
+def scored_videos(yt, topic, items, now, played, low, high):
+    """The usable videos among items, best first. Score: views per hour since posting (what's catching on
     today, not just big channels), halved every half of the topic's freshness window."""
     days = topic.get("days", 2)
-    low, high = topic.get("min_minutes", yt.get("video_min_minutes", 3)), topic.get("max_minutes", yt.get("video_max_minutes", 20))
-    found = youtube_get("search", part="id", q=topic["query"], type="video", order="relevance",
-                        publishedAfter=(now - dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                        videoDuration="medium" if high <= 20 else "any", relevanceLanguage="en", regionCode="US",
-                        safeSearch="moderate", maxResults=25)
-    ids = [it["id"]["videoId"] for it in found.get("items", []) if it.get("id", {}).get("videoId")]
-    if not ids:
-        return []
-    info = youtube_get("videos", part="snippet,contentDetails,statistics", id=",".join(ids))
     blocked = {c.lower() for c in yt.get("block_channels", [])}
     preferred = {c.lower() for c in yt.get("prefer_channels", []) + topic.get("prefer_channels", [])}
     picks = []
-    for v in info.get("items", []):
+    for v in items:
         sn, secs = v["snippet"], seconds_of(v["contentDetails"].get("duration"))
         lang = sn.get("defaultAudioLanguage") or sn.get("defaultLanguage") or "en"
         if (v["id"] in played or sn.get("liveBroadcastContent", "none") != "none" or not lang.startswith("en")
@@ -120,6 +122,8 @@ def candidates(yt, topic, now, played):
                 or not low * 60 <= secs <= high * 60):
             continue
         hours = max(2.0, (now - parse_time(sn["publishedAt"])).total_seconds() / 3600)
+        if hours > days * 24:
+            continue
         views = int(v.get("statistics", {}).get("viewCount", 0))
         score = views / hours * 0.5 ** (hours / (days * 12.0))
         if sn["channelTitle"].lower() in preferred:
@@ -129,6 +133,47 @@ def candidates(yt, topic, now, played):
                       "score": score, "description": sn.get("description", ""),
                       "thumbnail": best_thumbnail(sn.get("thumbnails", {}))})
     return sorted(picks, key=lambda p: -p["score"])
+
+
+def candidates(yt, topic, now, played):
+    """Recent videos for one topic from a YouTube search (100 quota units)."""
+    days = topic.get("days", 2)
+    low, high = topic.get("min_minutes", yt.get("video_min_minutes", 3)), topic.get("max_minutes", yt.get("video_max_minutes", 20))
+    found = youtube_get("search", part="id", q=topic["query"], type="video", order="relevance",
+                        publishedAfter=(now - dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        videoDuration="medium" if high <= 20 else "any", relevanceLanguage="en", regionCode="US",
+                        safeSearch="moderate", maxResults=25)
+    ids = [it["id"]["videoId"] for it in found.get("items", []) if it.get("id", {}).get("videoId")]
+    return scored_videos(yt, topic, video_details(ids), now, played, low, high) if ids else []
+
+
+def trusted_uploads(show):
+    """The latest uploads of the show's "trusted" channels, given as @handles (about 3 quota units a channel).
+    Returns (video records, channel names). A channel that can't be reached is skipped."""
+    ids, names = [], set()
+    for handle in show.get("trusted", []):
+        try:
+            found = youtube_get("channels", part="snippet,contentDetails", forHandle=handle).get("items", [])
+            if not found:
+                print("No channel for %s" % handle, flush=True)
+                continue
+            names.add(found[0]["snippet"]["title"])
+            uploads = found[0]["contentDetails"]["relatedPlaylists"]["uploads"]
+            items = youtube_get("playlistItems", part="contentDetails", playlistId=uploads, maxResults=TRUSTED_UPLOADS)
+            ids += [it["contentDetails"]["videoId"] for it in items.get("items", [])]
+        except SystemExit as e:
+            print("Skipping %s: %s" % (handle, e), flush=True)
+    return (video_details(ids) if ids else []), names
+
+
+def trusted_candidates(yt, topic, uploads, now, played):
+    """The trusted channels' videos whose titles match the topic's "match" pattern, best first. News clips
+    run short, so these may be shorter than searched videos ("trusted_min_minutes")."""
+    if not topic.get("match"):
+        return []
+    fits = [v for v in uploads if re.search(topic["match"], v["snippet"]["title"], re.I)]
+    low = topic.get("min_minutes", yt.get("trusted_min_minutes", yt.get("video_min_minutes", 3)))
+    return scored_videos(yt, topic, fits, now, played, low, topic.get("max_minutes", yt.get("video_max_minutes", 20)))
 
 
 def best_thumbnail(thumbs):
@@ -214,7 +259,7 @@ def judge(cfg, topic, video, transcript, note, today):
         title=video["title"], channel=video["channel"], posted=video["posted"][:16],
         age=age_words(video["hours"]), description=video["description"][:600].replace("\n", " "),
         transcript=transcript[:12000] or "(none available: judge from the title and description, cautiously)",
-        transcript_note=note, strict=STRICT_HEALTH if topic.get("strict") else "")
+        transcript_note=note, strict=STRICT if topic.get("strict") else "")
     text, _, _ = grok(cfg, prompt)
     return parse_json_block(text) or {}
 
@@ -233,42 +278,69 @@ def youtube_shows(cfg):
 
 
 def pick_videos(cfg, show, now, work):
-    """One video per topic slot ("count" per topic, default 1), each checked for freshness and credibility."""
+    """One video per topic slot ("count" per topic, default 1), each checked for freshness and credibility.
+    The show's trusted channels are tried first, then a YouTube search. A show with "min_videos" that comes up
+    short is topped up with the trusted channels' videos that only a "strict" topic turned down."""
     yt = cfg["youtube"]
     played = read_played()
     chosen, used_channels, budget = [], set(), show.get("max_minutes", 60) * 60
+    uploads, trusted = trusted_uploads(show)
+    runners_up = []
     for topic in show["topics"]:
         wanted = topic.get("count", 1)
         found = 0
-        tried = 0
-        for video in candidates(yt, topic, now, played):
-            if found >= wanted or tried >= CANDIDATES * wanted:
+        for pool in (lambda: trusted_candidates(yt, topic, uploads, now, played),
+                     lambda: candidates(yt, topic, now, played)):
+            if found >= wanted:
                 break
-            if video["channel"] in used_channels or any(v["id"] == video["id"] for v in chosen):
-                continue
-            tried += 1
-            print("Checking %s: %s (%s, %d min, %s) ..." % (topic["title"], video["title"], video["channel"],
-                                                          video["seconds"] // 60, age_words(video["hours"])), flush=True)
-            text, note = captions(yt, video["id"], work), "captions"
-            if len(text.split()) < MIN_WORDS:
-                text, note = transcribe_start(yt, video["id"], work), "first minutes, transcribed"
-            if len(text.split()) < MIN_WORDS:
-                print("   skipped: almost no speech", flush=True)
-                continue
-            verdict = judge(cfg, topic, video, text, note or "none", now.date())
-            print("   %s / %s / %s: %s %s" % ("on topic" if verdict.get("on_topic") else "OFF TOPIC",
-                                              verdict.get("freshness", "?"), verdict.get("credibility", "?"),
-                                         verdict.get("freshness_reason", ""), verdict.get("credibility_reason", "")),
-                  flush=True)
-            if acceptable(topic, verdict):
+            tried = 0
+            for video in pool():
+                if found >= wanted or tried >= CANDIDATES * wanted:
+                    break
+                if video["channel"] in used_channels or any(v["id"] == video["id"] for v in chosen):
+                    continue
+                tried += 1
+                print("Checking %s: %s (%s, %d min, %s) ..." % (topic["title"], video["title"], video["channel"],
+                                                              video["seconds"] // 60, age_words(video["hours"])), flush=True)
+                text, note = captions(yt, video["id"], work), "captions"
+                if len(text.split()) < MIN_WORDS:
+                    text, note = transcribe_start(yt, video["id"], work), "first minutes, transcribed"
+                if len(text.split()) < MIN_WORDS:
+                    print("   skipped: almost no speech", flush=True)
+                    continue
+                verdict = judge(cfg, topic, video, text, note or "none", now.date())
+                print("   %s / %s / %s: %s %s" % ("on topic" if verdict.get("on_topic") else "OFF TOPIC",
+                                                  verdict.get("freshness", "?"), verdict.get("credibility", "?"),
+                                             verdict.get("freshness_reason", ""), verdict.get("credibility_reason", "")),
+                      flush=True)
                 video.update(topic=topic["title"], verdict=verdict)
-                chosen.append(video)
-                used_channels.add(video["channel"])
-                found += 1
+                if acceptable(topic, verdict):
+                    chosen.append(video)
+                    used_channels.add(video["channel"])
+                    found += 1
+                elif video["channel"] in trusted and acceptable({}, verdict):
+                    runners_up.append(video)
+    for video in top_up(chosen, runners_up, show.get("min_videos", 0)):
+        print("Adding, to reach the show's minimum: %s (%s)" % (video["title"], video["channel"]), flush=True)
+    order = [t["title"] for t in show["topics"]]
+    chosen.sort(key=lambda v: order.index(v["topic"]))
     # Over the show's length: drop the longest videos from the topics listed last.
     while chosen and sum(v["seconds"] for v in chosen) > budget:
         chosen.remove(max(chosen[len(chosen) // 2:], key=lambda v: v["seconds"]))
     return chosen
+
+
+def top_up(chosen, runners_up, minimum):
+    """Add runners-up to chosen until it has minimum videos: topics with no video yet first, one video per
+    channel. Returns the ones added."""
+    added = []
+    for video in sorted(runners_up, key=lambda v: any(c["topic"] == v["topic"] for c in chosen)):
+        if len(chosen) >= minimum:
+            break
+        if all(c["channel"] != video["channel"] and c["id"] != video["id"] for c in chosen):
+            chosen.append(video)
+            added.append(video)
+    return added
 
 
 def read_played():

@@ -75,23 +75,36 @@ def copy_slides(show, sid, dest, url_prefix):
         story["slides"] = [sl for sl in story["slides"] if "url" in sl]
 
 
+def story_picture(story):
+    """A story's best single picture, or None. A video's first stills are often its title card, so take a later one."""
+    pictures = [sl for sl in story["slides"] if not sl.get("card")]
+    if not pictures:
+        return None
+    return pictures[len(pictures) // 3] if "at" in pictures[0] else pictures[0]
+
+
 def pick_cover(show):
-    """The picture a show opens on: the first real photo from a story that isn't in RISKY, or None."""
+    """The picture a show opens on: the picture of the first story that isn't in RISKY, or None."""
     for story in show["stories"]:
-        pictures = [sl for sl in story["slides"] if not sl.get("card")]
-        if story["n"] and pictures and not RISKY.search(story["headline"] + " " + story["segment"]):
-            # A video's first stills are often its title card, so take one from further in.
-            pick = pictures[len(pictures) // 3] if "at" in pictures[0] else pictures[0]
+        pick = story_picture(story)
+        if story["n"] and pick and not RISKY.search(story["headline"] + " " + story["segment"]):
             return dict(pick, headline=story["headline"])
     return None
 
 
 def latest_show(shows):
-    """What the JPG Apps page previews: the newest show with a cover (shows is newest first)."""
+    """What the JPG Apps page plays: the newest show with a cover (shows is newest first), with one picture
+    per story so its card can follow along."""
     for show in shows:
         if show.get("cover"):
-            return {"title": show["title"], "ranking": show["ranking"], "duration": show["duration"],
-                    "stories": sum(1 for st in show["stories"] if st["n"]), "cover": show["cover"]}
+            chapters = []
+            for story in show["stories"]:
+                if story["n"]:
+                    pick = story_picture(story) or {}
+                    chapters.append({"start": story["start"], "headline": story["headline"], "url": pick.get("url"),
+                                     "credit": pick.get("credit"), "site": pick.get("site")})
+            return {"id": show["id"], "title": show["title"], "ranking": show["ranking"], "duration": show["duration"],
+                    "audioUrl": show["audioUrl"], "cover": show["cover"], "chapters": chapters}
     return None
 
 

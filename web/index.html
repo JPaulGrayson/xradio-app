@@ -87,10 +87,13 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 /* Show list. */
 #drawer { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; }
 #drawer.open { display: block; }
-#drawer .panel { position: absolute; right: 0; top: 0; bottom: 0; width: min(560px, 92vw); background: #0f151c;
+#drawer .panel { position: absolute; right: 0; top: 0; bottom: 0; width: min(1000px, 96vw); background: #0f151c;
   border-left: 1px solid var(--line); overflow-y: auto; padding: 18px; }
 #drawer h2 { margin: 6px 6px 16px; font-size: 26px; }
-.show { display: block; width: 100%; text-align: left; padding: 18px; border-radius: 14px; margin-bottom: 8px; background: #151d26; }
+#list { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0 18px; align-items: start; }
+#list h3 { margin: 0 6px 4px; font-size: 21px; color: var(--accent); }
+.when { margin: 16px 6px 8px; color: var(--muted); font-size: 16px; font-weight: 600; }
+.show { display: block; width: 100%; text-align: left; padding: 16px 18px; border-radius: 14px; margin-bottom: 8px; background: #151d26; }
 .show.current { outline: 3px solid var(--accent); }
 a.show { color: inherit; text-decoration: none; margin-top: 20px; border: 1px dashed var(--line); }
 .show .t { font-weight: 700; } .show .d { color: var(--muted); font-size: 17px; margin-top: 4px; }
@@ -173,22 +176,43 @@ async function load() {
   if (!shows.length) return message("No slideshow shows yet. The next show (7 AM or 4 PM) will have one.");
   renderList();
   // ?show=youtube (or another part, e.g. culture) opens on the newest show of that kind; the YouTube ad uses it.
-  // ?play=1 tries to start at once (the JPG Apps preview's play button); browsers that refuse just wait for a tap.
-  const params = new URLSearchParams(location.search), want = params.get("show");
-  choose(Math.max(0, want ? shows.findIndex(s => s.ranking === want) : 0), params.has("play"));
+  const want = new URLSearchParams(location.search).get("show");
+  choose(Math.max(0, want ? shows.findIndex(s => s.ranking === want) : 0), false);
 }
 
+function showName(title) {  // "Part 1: Top Stories, Monday, November 2, 2026, 7:00 AM" -> [Top Stories, Monday, November 2, 7:00 AM]
+  const m = title.replace(/^Part \d+: /, "").replace(/, \d{4}/, "").match(/^(.+?)(?:, |: )((?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day.*)$/);
+  return m ? [m[1], m[2]] : [title, ""];
+}
+
+// Two columns, X and YouTube, each grouped by date. Phones stack them.
 function renderList() {
   $("list").innerHTML = "";
-  shows.forEach((s, i) => {
-    const b = document.createElement("button");
-    b.className = "show" + (i === current ? " current" : "");
-    b.innerHTML = '<div class="t"></div><div class="d"></div>';
-    b.querySelector(".t").textContent = s.title;
-    const pics = s.stories.reduce((n, st) => n + st.slides.length, 0);
-    b.querySelector(".d").textContent = clock(s.duration) + " · " + (s.stories.length - 1) + " stories · " + pics + " photos";
-    b.onclick = () => { $("drawer").classList.remove("open"); choose(i, true); };
-    $("list").appendChild(b);
+  [["On X", s => !s.audio.includes("-yt-")], ["On YouTube", s => s.audio.includes("-yt-")]].forEach(([name, belongs]) => {
+    if (!shows.some(belongs)) return;
+    const col = document.createElement("div");
+    col.innerHTML = "<h3></h3>";
+    col.querySelector("h3").textContent = name;
+    let group = null;
+    shows.forEach((s, i) => {
+      if (!belongs(s)) return;
+      const [label, when] = showName(s.title);
+      if (when !== group) {
+        group = when;
+        const h = document.createElement("div");
+        h.className = "when"; h.textContent = when;
+        col.appendChild(h);
+      }
+      const b = document.createElement("button");
+      b.className = "show" + (i === current ? " current" : "");
+      b.innerHTML = '<div class="t"></div><div class="d"></div>';
+      b.querySelector(".t").textContent = label;
+      const pics = s.stories.reduce((n, st) => n + st.slides.length, 0);
+      b.querySelector(".d").textContent = clock(s.duration) + " · " + (s.stories.length - 1) + " stories · " + pics + " photos";
+      b.onclick = () => { $("drawer").classList.remove("open"); choose(i, true); };
+      col.appendChild(b);
+    });
+    $("list").appendChild(col);
   });
 }
 
