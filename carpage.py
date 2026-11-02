@@ -6,7 +6,8 @@
 
 Two sites, so a complaint about the YouTube show can only ever take down the YouTube repository:
   - jpaulgrayson.github.io/xradio: the page, shows.json and the X shows' photos. Their audio is the
-    copy PartyLine already publishes (public.py), so it isn't uploaded twice.
+    copy PartyLine already publishes (public.py), so it isn't uploaded twice. latest.json is the
+    newest show's opening picture, for the preview on the JPG Apps page.
   - jpaulgrayson.github.io/xradio-yt: the YouTube shows' audio, stills and their own shows.json.
 The private page, its passcode and the "Suggested posts" screen stay on the Spark.
 Settings: "carpage" in config.json (days kept, repositories). Run after public.py publish.
@@ -25,6 +26,14 @@ REPO = os.path.join(c.HERE, "carpage-repo.git")
 YT_SITE = os.path.join(c.HERE, "carpage-yt-site")
 YT_REPO = os.path.join(c.HERE, "carpage-yt-repo.git")
 PAGE = os.path.join(c.HERE, "web", "index.html")
+# Stories whose photo shouldn't be the first thing a new visitor sees: politics, war, violence, disasters.
+# The JPG Apps page and any ad landing here, so the opening picture stays neutral. It reads only the words.
+RISKY = re.compile(r"\b(trump|biden|harris|vance|obama|netanyahu|putin|zelensk\w*|xi|hegseth|rubio|election\w*|midterm\w*|"
+                   r"vot\w+|ballot\w*|congress\w*|senat\w+|house|republican\w*|democrat\w*|gop|president\w*|minister\w*|"
+                   r"politic\w*|government|immigra\w+|ice|abortion|gun\w*|war\w*|conflict\w*|military|army|troops?|missile\w*|"
+                   r"drone\w*|strike\w*|attack\w*|bomb\w*|shoot\w*|shot|kill\w*|dead|death\w*|die[sd]?|murder\w*|crash\w*|"
+                   r"terror\w*|hostage\w*|protest\w*|riot\w*|cyclone\w*|hurricane\w*|earthquake\w*|flood\w*|wildfire\w*|"
+                   r"iran\w*|russia\w*|ukrain\w*|kremlin|israel\w*|gaza|hamas|hezbollah|hormuz|north korea\w*)\b", re.I)
 
 
 def carpage_cfg(cfg):
@@ -66,12 +75,32 @@ def copy_slides(show, sid, dest, url_prefix):
         story["slides"] = [sl for sl in story["slides"] if "url" in sl]
 
 
+def pick_cover(show):
+    """The picture a show opens on: the first real photo from a story that isn't in RISKY, or None."""
+    for story in show["stories"]:
+        pictures = [sl for sl in story["slides"] if not sl.get("card")]
+        if story["n"] and pictures and not RISKY.search(story["headline"] + " " + story["segment"]):
+            # A video's first stills are often its title card, so take one from further in.
+            pick = pictures[len(pictures) // 3] if "at" in pictures[0] else pictures[0]
+            return dict(pick, headline=story["headline"])
+    return None
+
+
+def latest_show(shows):
+    """What the JPG Apps page previews: the newest show with a cover (shows is newest first)."""
+    for show in shows:
+        if show.get("cover"):
+            return {"title": show["title"], "ranking": show["ranking"], "duration": show["duration"],
+                    "stories": sum(1 for st in show["stories"] if st["n"]), "cover": show["cover"]}
+    return None
+
+
 def public_page(cfg, lists):
     pub, page = public.public_cfg(cfg), open(PAGE).read()
     links = ['<a class="show" href="%s"><div class="t">%s</div><div class="d">%s</div></a>' % args for args in (
         (pub.get("base_url"), "Read along", "This show's stories, fact checks and original posts"),
         (pub.get("feedback_url"), "Send feedback", "Tell us what worked and what broke"),
-        (pub.get("home_url"), "More from JPG Apps", "PartyLine, Quack, Turai and more"),
+        (pub.get("home_url"), "More from JPG Apps", "Quack, Turai and more"),
     ) if args[0]]
     links[0] = links[0].replace('<a class="show"', '<a class="show" id="readAlong"', 1) if pub.get("base_url") else links[0]
     page = re.sub(r"<!-- private -->.*?<!-- /private -->", "\n  ".join(links), page, flags=re.S)
@@ -106,6 +135,7 @@ def cmd_build():
             public.link_or_copy(os.path.join(c.EPISODES, show["audio"]), os.path.join(yt_site, sid + ".mp3"))
             show["audioUrl"] = car["yt_url"] + sid + ".mp3"
             copy_slides(show, sid, yt_site, car["yt_url"])
+            show["cover"] = pick_cover(show)
             yt_shows.append(show)
             continue
         # The audio is PartyLine's copy of this part: e/EDITION/partN.mp3, N in program order.
@@ -115,12 +145,16 @@ def cmd_build():
         show["audioUrl"] = "../partyline/" + part
         show["readUrl"] = "../partyline/e/%s/#part%d" % (show["edition"], c.PROGRAM.index(ranking) + 1)
         copy_slides(show, sid, site, "")
+        show["cover"] = pick_cover(show)
         x_shows.append(show)
     x_shows.sort(key=lambda s: c.PROGRAM.index(s["ranking"]))
     x_shows.sort(key=lambda s: s["edition"], reverse=True)
     for folder, shows in ((site, x_shows), (yt_site, yt_shows)):
         with open(os.path.join(folder, "shows.json"), "w") as f:
             json.dump(shows, f)
+    newest = sorted(x_shows + yt_shows, key=lambda s: s["edition"], reverse=True)  # the page's own order
+    with open(os.path.join(site, "latest.json"), "w") as f:
+        json.dump(latest_show(newest), f)
     with open(os.path.join(site, "index.html"), "w") as f:
         f.write(public_page(cfg, ["shows.json", car["yt_url"] + "shows.json"]))
     swap(SITE)

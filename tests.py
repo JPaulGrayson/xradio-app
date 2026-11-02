@@ -16,6 +16,7 @@ import urllib.request
 from contextlib import redirect_stdout
 from unittest import mock
 
+import carpage
 import common
 import public
 import slides
@@ -233,6 +234,21 @@ class YouTube(unittest.TestCase):
         vtt = ("WEBVTT\nKind: captions\nLanguage: en\n\n00:00:00.000 --> 00:00:02.000\nHello&nbsp;there\n\n"
                "00:00:02.000 --> 00:00:04.000\nHello there\n<c>and</c> welcome\n")
         self.assertEqual(youtube.vtt_text(vtt), "Hello there and welcome")
+
+    def test_cover_skips_risky_stories_and_cards(self):
+        story = lambda n, head, slides, seg="": {"n": n, "headline": head, "segment": seg, "slides": slides}
+        pic, card = {"url": "a.jpg"}, {"url": "b.jpg", "card": True}
+        show = {"stories": [story(0, "Opening", []), story(1, "Trump says no deal", [pic]),
+                            story(2, "Kherson truce ends", [pic], "Russia and Ukraine"),
+                            story(3, "Chip maker quote", [card]), story(4, "Marvell buys Lumentum", [card, pic])]}
+        self.assertEqual(carpage.pick_cover(show), dict(pic, headline="Marvell buys Lumentum"))
+        self.assertIsNone(carpage.pick_cover({"stories": show["stories"][:3]}))
+        stills = [{"url": "%d.jpg" % i, "at": i} for i in range(6)]
+        self.assertEqual(carpage.pick_cover({"stories": [story(1, "Robots", stills)]})["url"], "2.jpg")
+        newest = [{"cover": None}, {"title": "T", "ranking": "ai", "duration": 9, "cover": pic, "stories": [story(0, "", []), story(1, "", [])]}]
+        self.assertEqual(carpage.latest_show(newest)["ranking"], "ai")
+        self.assertEqual(carpage.latest_show(newest)["stories"], 1)
+        self.assertIsNone(carpage.latest_show(newest[:1]))
 
     def test_only_fresh_and_credible_videos_pass(self):
         ok = {"on_topic": True, "freshness": "new", "credibility": "solid"}

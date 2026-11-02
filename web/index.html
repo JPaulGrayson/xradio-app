@@ -136,10 +136,12 @@ a.show { color: inherit; text-decoration: none; margin-top: 20px; border: 1px da
 <script>
 "use strict";
 const MIN_SLIDE = 8;          // seconds each photo stays up, at least
+const TAGLINE = "Your news, read aloud";
 const $ = id => document.getElementById(id);
 const audio = $("audio");
 let shows = [], current = -1, story = null, slideKey = "", front = $("layerA"), back = $("layerB");
 const broken = new Set(), preloaded = new Set();  // photos that failed to load; photos already fetched
+const slideId = sl => sl.src || sl.url;  // the public page's slides have only a url
 
 function store(key, value) {  // remembered positions are a convenience; the page works without them
   try { value === undefined ? localStorage.removeItem(key) : localStorage.setItem(key, value); } catch (e) {}
@@ -171,8 +173,9 @@ async function load() {
   if (!shows.length) return message("No slideshow shows yet. The next show (7 AM or 4 PM) will have one.");
   renderList();
   // ?show=youtube (or another part, e.g. culture) opens on the newest show of that kind; the YouTube ad uses it.
-  const want = new URLSearchParams(location.search).get("show");
-  choose(Math.max(0, want ? shows.findIndex(s => s.ranking === want) : 0), false);
+  // ?play=1 tries to start at once (the JPG Apps preview's play button); browsers that refuse just wait for a tap.
+  const params = new URLSearchParams(location.search), want = params.get("show");
+  choose(Math.max(0, want ? shows.findIndex(s => s.ranking === want) : 0), params.has("play"));
 }
 
 function renderList() {
@@ -189,10 +192,12 @@ function renderList() {
   });
 }
 
+function shortTitle(title) { return title.replace(/^Part \d+: /, "").replace(/, \d{4}/, ""); }
+
 function choose(i, play) {
   current = i;
   const s = shows[i];
-  $("showTitle").textContent = s.title;
+  $("showTitle").textContent = shortTitle(s.title);
   // Public page: "Read along" opens this show's Read-Along page (YouTube shows have none: the list of shows).
   const read = $("readAlong");
   if (read) read.href = s.readUrl || read.dataset.home || (read.dataset.home = read.href);
@@ -227,7 +232,7 @@ function storyAt(t) {
 }
 
 function slideFor(st, t) {
-  const list = st.slides.filter(sl => !broken.has(sl.src));
+  const list = st.slides.filter(sl => !broken.has(slideId(sl)));
   if (!list.length) return null;
   if (list[0].at !== undefined) {  // pictures with exact times (YouTube stills): the latest one shown so far
     let pick = list[0];
@@ -247,12 +252,12 @@ function credibilityTag(c) {
 }
 
 function showSlide(st, slide) {
-  const key = st.n + "|" + (slide ? slide.src : "card");
+  const key = st.n + "|" + (slide ? slideId(slide) : "card");
   if (key === slideKey) return;
   slideKey = key;
   if (!slide) {
-    $("card").querySelector(".seg").textContent = st.segment || "XRadio";
-    $("card").querySelector(".head").textContent = st.headline;
+    $("card").querySelector(".seg").textContent = st.segment || TAGLINE;
+    $("card").querySelector(".head").textContent = st.n ? st.headline : shortTitle(st.headline);
     $("card").classList.add("on"); front.classList.remove("on");
     $("caption").hidden = true;  // the card already shows the headline
     return;
@@ -267,14 +272,18 @@ function showSlide(st, slide) {
                                                              : "Photo: " + slide.credit + " on X";
     $("caption").hidden = false;
   };
-  img.onerror = () => { broken.add(slide.src); slideKey = ""; update(); };  // skip it from now on
+  img.onerror = () => {  // skip it from now on
+    broken.add(slideId(slide)); slideKey = "";
+    if (slide === shows[current].cover) shows[current].cover = null;
+    story = null; update();
+  };
   img.src = src;
 }
 
 function preload(st, t) {  // fetch the next couple of photos before they're needed
   const s = shows[current], i = s.stories.indexOf(st);
   [slideFor(st, t + MIN_SLIDE * 1.5), (s.stories[i + 1] || {}).slides?.[0]].forEach(sl => {
-    if (sl && !preloaded.has(sl.src)) { preloaded.add(sl.src); new Image().src = mediaUrl(sl); }
+    if (sl && !preloaded.has(slideId(sl))) { preloaded.add(slideId(sl)); new Image().src = mediaUrl(sl); }
   });
 }
 
@@ -284,8 +293,9 @@ function update() {
   const st = storyAt(t);
   if (st !== story) {
     story = st;
-    $("seg").textContent = st.n ? st.segment : "";
-    $("head").textContent = st.n ? st.headline : s.title;
+    // The opening: a neutral photo and what this is, ahead of the first story (the cover comes from carpage.py).
+    $("seg").textContent = st.n ? st.segment : s.cover ? TAGLINE : "";
+    $("head").textContent = st.n ? st.headline : s.cover ? s.cover.headline : s.title;
     const tag = credibilityTag(st.credibility);
     $("tag").hidden = !tag || !st.n; $("tag").className = "tag " + tag; $("tag").textContent = st.credibility;
     const n = s.stories.filter(x => x.n).indexOf(st) + 1;
@@ -294,7 +304,7 @@ function update() {
       navigator.mediaSession.metadata = new MediaMetadata({ title: st.n ? st.headline : s.title, artist: "XRadio", album: s.title });
     }
   }
-  showSlide(st, slideFor(st, t));
+  showSlide(st, slideFor(st, t) || (st.n ? null : s.cover) || null);
   preload(st, t);
   $("fill").style.width = (100 * t / total) + "%";
   $("clock").textContent = clock(t) + " / " + clock(total);

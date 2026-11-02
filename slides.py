@@ -227,6 +227,8 @@ def story_slides(story, folder, prefix, limit=SLIDES_PER_STORY):
                 return
             hashes.append(h)
         slides.append({"src": name, "credit": pic["credit"], "post": pic["post"]})
+        if pic.get("card"):
+            slides[-1]["card"] = True  # a quote card, not a photo: carpage.py won't open a show on it
 
     ids = post_ids((story.get("posts") or []) + (story.get("sources") or []), max(POSTS_PER_STORY, limit))
     for post_id in ids:
@@ -250,7 +252,7 @@ def story_slides(story, folder, prefix, limit=SLIDES_PER_STORY):
             break
         quote = post_quote(post_id)
         if quote:
-            add({"credit": quote[0], "post": "https://x.com/i/status/%s" % post_id},
+            add({"credit": quote[0], "post": "https://x.com/i/status/%s" % post_id, "card": True},
                 lambda path: save_quote(quote[0], quote[1], path), check=False)
     return slides
 
