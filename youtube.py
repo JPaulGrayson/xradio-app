@@ -480,8 +480,10 @@ def build_show(cfg, show, now, videos, work):
         if not audio:
             print("   couldn't download it; skipped", flush=True)
             continue
-        intro = "%s %s. From %s, posted %s. %s" % ("First," if n == 1 else "Next,", v["topic"], v["channel"],
-                                                   age_words(v["hours"]), v["verdict"].get("summary", v["title"]))
+        mins = max(1, round(v["seconds"] / 60))
+        intro = "%s %s, %d minute%s. From %s, posted %s. %s" % ("First," if n == 1 else "Next,", v["topic"], mins,
+                                                                "" if mins == 1 else "s", v["channel"],
+                                                                age_words(v["hours"]), v["verdict"].get("summary", v["title"]))
         intro_wav = os.path.join(work, "intro-%d.wav" % n)
         intro_secs = speak_wav(cfg, intro, intro_wav)
         body_wav = os.path.join(work, "body-%d.wav" % n)
