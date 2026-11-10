@@ -56,7 +56,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 #caption .credit { color: var(--muted); font-size: 16px; margin-top: 6px; min-height: 1.3em; }
 
 /* Controls: big targets for the car screen. */
-#bar { display: grid; grid-template-columns: auto auto auto 1fr auto auto auto; gap: 10px; align-items: center;
+#bar { display: grid; grid-template-columns: auto auto auto 1fr auto auto; gap: 10px; align-items: center;
   padding: 8px 14px; background: #0f151c; border-top: 1px solid var(--line); }
 .btn { width: 60px; height: 60px; border-radius: 16px; background: #18212b; display: grid; place-items: center; }
 .btn:active { background: #223041; }
@@ -75,13 +75,13 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 /* Narrower car or tablet browsers (the Tesla browser when not full screen): progress bar on its own row,
    so the buttons never squeeze it out of sight. */
 @media (max-width: 1100px) {
-  #bar { grid-template-columns: auto auto auto 1fr 1fr auto; gap: 10px; padding: 8px 12px 10px; }
+  #bar { grid-template-columns: auto auto auto 1fr auto; gap: 10px; padding: 8px 12px 10px; }
   #progress { grid-column: 1 / -1; grid-row: 1; }
   .textBtn { padding: 0 10px; min-width: 0; }
 }
 /* Phones (the public page): smaller controls, with the progress bar on its own row above them. */
 @media (max-width: 760px) {
-  #bar { grid-template-columns: auto auto auto 1fr 1fr; gap: 8px; padding: 8px 10px 12px; }
+  #bar { grid-template-columns: auto auto auto 1fr; gap: 8px; padding: 8px 10px 12px; }
   #progress { grid-column: 1 / -1; grid-row: 1; }
   .btn { width: 56px; height: 56px; border-radius: 14px; }
   .btn svg { width: 28px; height: 28px; }
@@ -98,26 +98,28 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   .textBtn { height: 46px; font-size: 15px; }
 }
 
-/* Pull-down menus: shows (the newest few) and the stories in this show. They open just above the
-   controls, sized to fit the screen without scrolling. Tapping outside closes them. */
-.drawer { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: none; }
+/* The Shows page: X shows on the left, YouTube shows on the right, the newest few of each. Every show is
+   its own pull-down menu of its stories: pick one to play the show from there. Tapping outside closes it. */
+.drawer { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; }
 .drawer.open { display: block; }
-.drawer .panel { position: absolute; right: 14px; bottom: 90px; width: min(640px, 96vw); background: #0f151c;
-  border: 1px solid var(--line); border-radius: 18px; padding: 8px; overflow: hidden;
-  box-shadow: 0 12px 40px rgba(0,0,0,.6); }
-#stories .panel.wide { width: min(1180px, 96vw); }
-.drawer h2 { display: none; }
-.close { display: none; }
-#list, #storyList { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px 8px; }
-#storyList.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-auto-flow: column; }
-.show { display: flex; align-items: baseline; gap: 12px; width: 100%; text-align: left; padding: 11px 14px;
-  border-radius: 12px; background: #151d26; min-height: 52px; }
-.show.current { outline: 2px solid var(--accent); background: #17263a; }
-.show .t { font-weight: 650; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.show .d { color: var(--muted); font-size: 16px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-a.show { color: inherit; text-decoration: none; margin-top: 6px; border: 1px dashed var(--line); background: none; }
-a.show .d { white-space: normal; overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 760px) { .drawer .panel { right: 2vw; } #storyList.two { grid-template-columns: minmax(0, 1fr); grid-auto-flow: row; grid-template-rows: none !important; } .show { padding: 9px 12px; font-size: 17px; } }
+.drawer .panel { position: absolute; left: 50%; transform: translateX(-50%); bottom: 90px;
+  width: min(1240px, 96vw); background: #0f151c; border: 1px solid var(--line); border-radius: 18px;
+  padding: 16px 18px; box-shadow: 0 12px 40px rgba(0,0,0,.6); max-height: calc(100vh - 110px); overflow-y: auto; }
+.drawer h2, .close, #stories { display: none !important; }
+#list { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 0 22px; align-items: start; }
+#list h3 { margin: 2px 4px 10px; font-size: 20px; color: var(--accent); }
+.pick { position: relative; margin-bottom: 10px; }
+.pick select { width: 100%; appearance: none; -webkit-appearance: none; font: inherit; font-size: 19px; font-weight: 650;
+  color: var(--text); background: #151d26; border: 1px solid var(--line); border-radius: 12px;
+  padding: 14px 46px 14px 16px; min-height: 60px; cursor: pointer; text-overflow: ellipsis; }
+.pick.current select { border: 2px solid var(--accent); background: #17263a; }
+.pick::after { content: "▾"; position: absolute; right: 16px; top: 50%; transform: translateY(-50%); color: var(--muted);
+  pointer-events: none; font-size: 20px; }
+.pick select option { font-weight: 400; background: #0f151c; color: var(--text); }
+.links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+a.show { color: var(--muted); text-decoration: none; font-size: 16px; display: flex; gap: 8px; align-items: baseline; }
+a.show .t { color: var(--text); font-weight: 600; }
+@media (max-width: 760px) { .drawer .panel { padding: 12px; bottom: 80px; } .pick select { font-size: 17px; min-height: 54px; } }
 
 #message { position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
   text-align: center; padding: 8vw; font-size: 26px; color: var(--muted); }
@@ -146,16 +148,17 @@ a.show .d { white-space: normal; overflow: hidden; text-overflow: ellipsis; }
       <div id="track"><div class="rail"></div><div class="fill" id="fill"></div></div>
       <div id="times"><span class="now" id="storyLabel"></span><span id="clock">0:00 / 0:00</span></div>
     </div>
-    <button class="textBtn" id="storiesBtn">Stories ▾</button>
-    <button class="textBtn" id="showsBtn">Shows ▾</button>
+    <button class="textBtn" id="showsBtn">Shows</button>
     <button class="btn" id="fullBtn" aria-label="Full screen"><svg viewBox="0 0 24 24"><path id="fullIcon" d="M4 4h6v2H6v4H4zM14 4h6v6h-2V6h-4zM4 14h2v4h4v2H4zM18 14h2v6h-6v-2h4z"/></svg></button>
   </div>
 </div>
 <div class="drawer" id="stories"><div class="panel"><button class="close" aria-label="Close">✕</button><h2>In this show</h2><div id="storyList"></div></div></div>
 <div class="drawer" id="drawer"><div class="panel"><button class="close" aria-label="Close">✕</button><h2>Shows</h2><div id="list"></div>
+  <div class="links">
   <!-- private -->
   <a class="show" href="posts"><div class="t">Suggested posts for X</div><div class="d">for people in recent shows</div></a>
   <!-- /private -->
+  </div>
 </div></div>
 <audio id="audio" preload="metadata"></audio>
 
@@ -208,81 +211,62 @@ function showName(title) {  // "Part 1: Top Stories, Monday, November 2, 2026, 7
   return m ? [m[1], m[2]] : [title, ""];
 }
 
-const SHOWS_IN_MENU = 5;
+const SHOWS_PER_COLUMN = 5;
 
 function shortWhen(when) {  // "Tuesday, November 10, 7:19 AM" -> "Tue 7:19 AM"
   const m = when.match(/^(\w{3})\w*day, \w+ \d+(?:, (.+))?$/);
   return m ? m[1] + (m[2] ? " " + m[2] : "") : when;
 }
 
-// The newest few shows, one line each; the one playing stays in the menu even if it is older.
+// Two columns, X and YouTube, the newest few shows of each (plus the one playing). Each show is a
+// pull-down of its stories; picking one plays the show from that story.
 function renderList() {
   $("list").innerHTML = "";
-  const picks = shows.map((s, i) => i).filter(i => i < SHOWS_IN_MENU || i === current);
-  picks.forEach(i => {
-    const s = shows[i], [label, when] = showName(s.title);
-    const b = document.createElement("button");
-    b.className = "show" + (i === current ? " current" : "");
-    b.innerHTML = '<div class="t"></div><div class="d"></div>';
-    b.querySelector(".t").textContent = label;
-    b.querySelector(".d").textContent = [shortWhen(when), clock(s.duration)].filter(Boolean).join(" · ");
-    b.onclick = () => { closeMenus(); choose(i, true); };
-    $("list").appendChild(b);
+  [["On X", s => !s.audio.includes("-yt-")], ["On YouTube", s => s.audio.includes("-yt-")]].forEach(([name, belongs]) => {
+    const mine = shows.map((s, i) => i).filter(i => belongs(shows[i]));
+    if (!mine.length) return;
+    const col = document.createElement("div");
+    col.innerHTML = "<h3></h3>";
+    col.querySelector("h3").textContent = name;
+    mine.filter((i, k) => k < SHOWS_PER_COLUMN || i === current).forEach(i => {
+      const s = shows[i], [label, when] = showName(s.title), list = s.stories.filter(st => st.n);
+      const wrap = document.createElement("div"), sel = document.createElement("select");
+      wrap.className = "pick" + (i === current ? " current" : "");
+      sel.setAttribute("aria-label", label);
+      const head = new Option(label + "  ·  " + [shortWhen(when), clock(s.duration)].filter(Boolean).join(" · "), "");
+      head.disabled = true; sel.add(head);
+      sel.add(new Option("▶  Play from the start", "start"));
+      list.forEach((st, k) => sel.add(new Option((k + 1) + ". " + st.headline + "  (" + clock(st.end - st.start) + ")", String(st.start))));
+      sel.value = "";
+      sel.onchange = () => {
+        const at = sel.value === "start" ? 0 : parseFloat(sel.value);
+        $("drawer").classList.remove("open");
+        if (i === current) { audio.currentTime = at + (at ? 0.01 : 0); audio.play().catch(() => {}); update(); }
+        else choose(i, true, at);
+      };
+      wrap.appendChild(sel);
+      col.appendChild(wrap);
+    });
+    $("list").appendChild(col);
   });
 }
 
-// Every story in the current show with its length, one line each: tap one to go straight there.
-// Long shows use two columns so the whole list fits on the screen.
-function renderStories() {
-  const list = shows[current].stories.filter(st => st.n);
-  $("storyList").innerHTML = "";
-  const two = list.length > 8;
-  $("storyList").classList.toggle("two", two);
-  $("storyList").style.gridTemplateRows = two ? "repeat(" + Math.ceil(list.length / 2) + ", auto)" : "";
-  $("stories").querySelector(".panel").classList.toggle("wide", two);
-  list.forEach((st, k) => {
-    const b = document.createElement("button");
-    b.className = "show" + (st === story ? " current" : "");
-    b.innerHTML = '<div class="t"></div><div class="d"></div>';
-    b.querySelector(".t").textContent = (k + 1) + ". " + st.headline;
-    b.querySelector(".d").textContent = clock(st.end - st.start);
-    b.onclick = () => {
-      closeMenus();
-      audio.currentTime = st.start + 0.01;
-      audio.play().catch(() => {});
-      update();
-    };
-    $("storyList").appendChild(b);
-  });
-  fitMenu($("stories"));
-}
-
-// Open a menu just above the controls; shrink its rows if it would still run off the screen.
-function fitMenu(menu) {
-  const panel = menu.querySelector(".panel"), bar = $("bar").offsetHeight;
-  panel.style.bottom = (bar + 10) + "px";
-  panel.style.fontSize = ""; panel.style.maxHeight = ""; panel.style.overflowY = "";
-  const room = innerHeight - bar - 24;
-  for (let size = 20; panel.offsetHeight > room && size > 13; size--) {
-    panel.style.fontSize = size + "px";
-    panel.querySelectorAll(".show").forEach(b => { b.style.minHeight = "0"; b.style.padding = Math.round(size / 3) + "px 12px"; });
-  }
-  // Phones: a long show still won't fit, so its list scrolls.
-  if (panel.offsetHeight > room) { panel.style.maxHeight = room + "px"; panel.style.overflowY = "auto"; }
-}
+function renderStories() {}  // the stories are in each show's pull-down now
 
 function openMenu(id) {
   const menu = $(id), wasOpen = menu.classList.contains("open");
   closeMenus();
   if (wasOpen) return;
+  renderList();
+  menu.querySelector(".panel").style.bottom = ($("bar").offsetHeight + 10) + "px";
+  menu.querySelector(".panel").style.maxHeight = (innerHeight - $("bar").offsetHeight - 24) + "px";
   menu.classList.add("open");
-  if (id === "stories") renderStories(); else { renderList(); fitMenu(menu); }
 }
 function closeMenus() { document.querySelectorAll(".drawer").forEach(d => d.classList.remove("open")); }
 
 function shortTitle(title) { return title.replace(/^Part \d+: /, "").replace(/, \d{4}/, ""); }
 
-function choose(i, play) {
+function choose(i, play, at) {
   current = i;
   const s = shows[i];
   $("showTitle").textContent = shortTitle(s.title);
@@ -294,7 +278,8 @@ function choose(i, play) {
   const saved = parseFloat(recall("pos:" + s.id));
   audio.addEventListener("loadedmetadata", () => {
     if (current !== i) return;  // another show was chosen before this one loaded
-    if (saved > 5 && saved < (audio.duration || s.duration) - 15) audio.currentTime = saved;
+    if (at !== undefined) audio.currentTime = at + (at ? 0.01 : 0);
+    else if (saved > 5 && saved < (audio.duration || s.duration) - 15) audio.currentTime = saved;
     drawTicks(); update();
   }, { once: true });
   renderList(); update();
@@ -418,7 +403,6 @@ $("play").onclick = () => audio.paused ? audio.play().catch(() => {}) : audio.pa
 $("prev").onclick = () => jump(-1);
 $("next").onclick = () => jump(1);
 $("showsBtn").onclick = () => openMenu("drawer");
-$("storiesBtn").onclick = () => openMenu("stories");
 document.querySelectorAll(".drawer").forEach(d => {
   d.onclick = e => { if (e.target === d || e.target.classList.contains("close")) d.classList.remove("open"); };
 });
