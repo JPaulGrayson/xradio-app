@@ -112,6 +112,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .pick select { width: 100%; appearance: none; -webkit-appearance: none; font: inherit; font-size: 19px; font-weight: 650;
   color: var(--text); background: #151d26; border: 1px solid var(--line); border-radius: 12px;
   padding: 14px 46px 14px 16px; min-height: 60px; cursor: pointer; text-overflow: ellipsis; }
+.pick.older select { color: var(--muted); font-weight: 600; background: #111821; }
 .pick.current select { border: 2px solid var(--accent); background: #17263a; }
 .pick::after { content: "▾"; position: absolute; right: 16px; top: 50%; transform: translateY(-50%); color: var(--muted);
   pointer-events: none; font-size: 20px; }
@@ -213,9 +214,9 @@ function showName(title) {  // "Part 1: Top Stories, Monday, November 2, 2026, 7
 
 const SHOWS_PER_COLUMN = 5;
 
-function shortWhen(when) {  // "Tuesday, November 10, 7:19 AM" -> "Tue 7:19 AM"
-  const m = when.match(/^(\w{3})\w*day, \w+ \d+(?:, (.+))?$/);
-  return m ? m[1] + (m[2] ? " " + m[2] : "") : when;
+function shortWhen(when, withDate) {  // "Tuesday, November 10, 7:19 AM" -> "Tue 7:19 AM" (or "Tue Nov 10 7:19 AM")
+  const m = when.match(/^(\w{3})\w*day, (\w{3})\w* (\d+)(?:, (.+))?$/);
+  return m ? m[1] + (withDate ? " " + m[2] + " " + m[3] : "") + (m[4] ? " " + m[4] : "") : when;
 }
 
 // Two columns, X and YouTube, the newest few shows of each (plus the one playing). Each show is a
@@ -229,7 +230,7 @@ function renderList() {
     col.innerHTML = "<h3></h3>";
     col.querySelector("h3").textContent = name;
     mine.filter((i, k) => k < SHOWS_PER_COLUMN || i === current).forEach(i => {
-      const s = shows[i], [label, when] = showName(s.title), list = s.stories.filter(st => st.n);
+      const s = shows[i], [label, when] = showName(s.title), list = (s.stories || []).filter(st => st.n);
       const wrap = document.createElement("div"), sel = document.createElement("select");
       wrap.className = "pick" + (i === current ? " current" : "");
       sel.setAttribute("aria-label", label);
@@ -247,6 +248,23 @@ function renderList() {
       wrap.appendChild(sel);
       col.appendChild(wrap);
     });
+    // Everything older in one scrolling pull-down: pick a show to play it from the start.
+    const older = mine.filter((i, k) => k >= SHOWS_PER_COLUMN && i !== current);
+    if (older.length) {
+      const wrap = document.createElement("div"), sel = document.createElement("select");
+      wrap.className = "pick older";
+      sel.setAttribute("aria-label", "Older shows " + name);
+      const head = new Option("Older shows (" + older.length + ")", "");
+      head.disabled = true; sel.add(head);
+      older.forEach(i => {
+        const [label, when] = showName(shows[i].title);
+        sel.add(new Option(label + " · " + [shortWhen(when, true), clock(shows[i].duration)].filter(Boolean).join(" · "), String(i)));
+      });
+      sel.value = "";
+      sel.onchange = () => { $("drawer").classList.remove("open"); choose(parseInt(sel.value, 10), true, 0); };
+      wrap.appendChild(sel);
+      col.appendChild(wrap);
+    }
     $("list").appendChild(col);
   });
 }
@@ -266,7 +284,11 @@ function closeMenus() { document.querySelectorAll(".drawer").forEach(d => d.clas
 
 function shortTitle(title) { return title.replace(/^Part \d+: /, "").replace(/, \d{4}/, ""); }
 
-function choose(i, play, at) {
+async function choose(i, play, at) {
+  if (shows[i].brief) {  // an older show: its stories and photos come from the Spark when picked
+    try { shows[i] = await (await fetch("api/show?id=" + encodeURIComponent(shows[i].id), { cache: "no-store" })).json(); }
+    catch (e) { return message("Couldn't load that show. Try again in a minute."); }
+  }
   current = i;
   const s = shows[i];
   $("showTitle").textContent = shortTitle(s.title);

@@ -14,6 +14,7 @@ import hmac
 import html
 import http.server
 import json
+import re
 import os
 import secrets
 import sys
@@ -158,7 +159,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with open(PAGE, "rb") as f:
                 return self.send(200, f.read())
         if path == "/api/shows":
-            return self.send(200, json.dumps(list_shows()), "application/json")
+            return self.send(200, json.dumps(show_index()), "application/json")
+        if path == "/api/show":
+            sid = (urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get("id") or [""])[0]
+            show = read_show(sid) if re.fullmatch(r"[a-z0-9-]+", sid) else None
+            if show:
+                return self.send(200, json.dumps(show), "application/json")
         if path == "/posts":
             return self.send(200, posts_page())
         if path.startswith("/media/"):
@@ -193,25 +199,39 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send(303, "", headers={"Location": "./", "Set-Cookie": cookie})
 
 
-def list_shows():
+def read_show(sid):
+    """One show with its stories and photos, or None if it has no slideshow or audio."""
+    try:
+        with open(os.path.join(EPISODES, sid + ".slides.json")) as f:
+            show = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not os.path.exists(os.path.join(EPISODES, show.get("audio", ""))):
+        return None
+    # "edition" (date and am/pm) lets the page play one part straight into the next.
+    eid, _, _, ranking = split_episode(sid) or (sid, "", "", "")
+    return dict(show, id=sid, edition=eid, ranking=ranking)
+
+
+def list_shows(limit=SHOWS_LISTED, skip_tests=False):
     """The newest shows that have a slideshow, newest first."""
-    names = sorted((n for n in os.listdir(EPISODES) if n.endswith(".slides.json")), reverse=True)
-    shows = []
-    for name in names[:SHOWS_LISTED]:
-        try:
-            with open(os.path.join(EPISODES, name)) as f:
-                show = json.load(f)
-        except (OSError, ValueError):
-            continue
-        sid = name[:-len(".slides.json")]
-        if os.path.exists(os.path.join(EPISODES, show.get("audio", ""))):
-            # "edition" (date and am/pm) lets the page play one part straight into the next.
-            eid, _, _, ranking = split_episode(sid) or (sid, "", "", "")
-            shows.append(dict(show, id=sid, edition=eid, ranking=ranking))
+    names = sorted((n for n in os.listdir(EPISODES) if n.endswith(".slides.json")
+                    and not (skip_tests and n.startswith("test-"))), reverse=True)
+    shows = [s for s in (read_show(n[:-len(".slides.json")]) for n in names[:limit]) if s]
     # Newest edition first; within one, the program's order (Part 1, then 2, then 3).
     shows.sort(key=lambda s: PROGRAM.index(s["ranking"]) if s["ranking"] in PROGRAM else len(PROGRAM))
     shows.sort(key=lambda s: s["edition"], reverse=True)
     return shows
+
+
+BRIEF_KEYS = ("id", "title", "edition", "ranking", "audio", "duration")
+
+
+def show_index():
+    """Every stored show for the page: the newest in full, older ones as a name and length only
+    (the page fetches /api/show?id= when one is picked), so the list stays small for the car."""
+    shows = list_shows(limit=10 ** 6, skip_tests=True)
+    return shows[:SHOWS_LISTED] + [dict({k: s[k] for k in BRIEF_KEYS if k in s}, brief=True) for s in shows[SHOWS_LISTED:]]
 
 
 def posts_page(editions=4):
