@@ -98,29 +98,35 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
   .textBtn { height: 46px; font-size: 15px; }
 }
 
-/* The Shows page: X shows on the left, YouTube shows on the right, the newest few of each. Every show is
-   its own pull-down menu of its stories: pick one to play the show from there. Tapping outside closes it. */
-.drawer { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; }
+/* Shows menu: a compact box above the Shows button. X and YouTube side by side, each a list of every show
+   that shows five at a time and scrolls for the rest. Tap a show to open its stories under it. */
+.drawer { position: fixed; inset: 0; background: rgba(0,0,0,.25); display: none; }
 .drawer.open { display: block; }
-.drawer .panel { position: absolute; left: 50%; transform: translateX(-50%); bottom: 90px;
-  width: min(1240px, 96vw); background: #0f151c; border: 1px solid var(--line); border-radius: 18px;
-  padding: 16px 18px; box-shadow: 0 12px 40px rgba(0,0,0,.6); max-height: calc(100vh - 110px); overflow-y: auto; }
+.drawer .panel { position: absolute; right: 14px; bottom: 90px; width: min(980px, 96vw); background: #0f151c;
+  border: 1px solid var(--line); border-radius: 16px; padding: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.6); }
 .drawer h2, .close, #stories { display: none !important; }
-#list { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 0 22px; align-items: start; }
-#list h3 { margin: 2px 4px 10px; font-size: 20px; color: var(--accent); }
-.pick { position: relative; margin-bottom: 10px; }
-.pick select { width: 100%; appearance: none; -webkit-appearance: none; font: inherit; font-size: 19px; font-weight: 650;
-  color: var(--text); background: #151d26; border: 1px solid var(--line); border-radius: 12px;
-  padding: 14px 46px 14px 16px; min-height: 60px; cursor: pointer; text-overflow: ellipsis; }
-.pick.older select { color: var(--muted); font-weight: 600; background: #111821; }
-.pick.current select { border: 2px solid var(--accent); background: #17263a; }
-.pick::after { content: "▾"; position: absolute; right: 16px; top: 50%; transform: translateY(-50%); color: var(--muted);
-  pointer-events: none; font-size: 20px; }
-.pick select option { font-weight: 400; background: #0f151c; color: var(--text); }
-.links { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
-a.show { color: var(--muted); text-decoration: none; font-size: 16px; display: flex; gap: 8px; align-items: baseline; }
+#list { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+#list h3 { margin: 0 4px 6px; font-size: 16px; color: var(--accent); text-transform: uppercase; letter-spacing: .08em; }
+.scroll { height: calc(5 * 50px + 4px); overflow-y: auto; border: 1px solid var(--line); border-radius: 12px;
+  background: #121a23; overscroll-behavior: contain; }
+.row { display: flex; align-items: center; gap: 10px; width: 100%; height: 50px; padding: 0 14px; text-align: left;
+  border-bottom: 1px solid #1b2530; }
+.row .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; font-weight: 600; }
+.row .d { color: var(--muted); font-size: 15px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.row .v { color: var(--muted); font-size: 14px; width: 14px; }
+.row.current .t { color: var(--accent); }
+.row.open { background: #17202b; }
+.row.story { height: 44px; padding-left: 34px; background: #0f151c; }
+.row.story .t { font-size: 16px; font-weight: 500; }
+.row.story.playing .t { color: var(--accent); font-weight: 650; }
+.links { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; }
+a.show { color: var(--muted); text-decoration: none; font-size: 15px; display: flex; gap: 8px; align-items: baseline; }
 a.show .t { color: var(--text); font-weight: 600; }
-@media (max-width: 760px) { .drawer .panel { padding: 12px; bottom: 80px; } .pick select { font-size: 17px; min-height: 54px; } }
+@media (max-width: 760px) {
+  #list { grid-template-columns: minmax(0, 1fr); }
+  .drawer .panel { right: 2vw; bottom: 80px; padding: 10px; }
+  .scroll { height: calc(4 * 50px + 4px); }
+}
 
 #message { position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
   text-align: center; padding: 8vw; font-size: 26px; color: var(--muted); }
@@ -212,60 +218,67 @@ function showName(title) {  // "Part 1: Top Stories, Monday, November 2, 2026, 7
   return m ? [m[1], m[2]] : [title, ""];
 }
 
-const SHOWS_PER_COLUMN = 5;
 
 function shortWhen(when, withDate) {  // "Tuesday, November 10, 7:19 AM" -> "Tue 7:19 AM" (or "Tue Nov 10 7:19 AM")
   const m = when.match(/^(\w{3})\w*day, (\w{3})\w* (\d+)(?:, (.+))?$/);
   return m ? m[1] + (withDate ? " " + m[2] + " " + m[3] : "") + (m[4] ? " " + m[4] : "") : when;
 }
 
-// Two columns, X and YouTube, the newest few shows of each (plus the one playing). Each show is a
-// pull-down of its stories; picking one plays the show from that story.
+// Two columns, X and YouTube: every show, five visible at a time. A show opens to its stories.
+let opened = -1;  // the show whose stories are showing in the menu
+
+async function full(i) {  // older shows arrive as a name only; their stories come from the Spark when needed
+  if (shows[i].brief) shows[i] = await (await fetch("api/show?id=" + encodeURIComponent(shows[i].id), { cache: "no-store" })).json();
+  return shows[i];
+}
+
+function row(cls, title, detail, onclick) {
+  const b = document.createElement("button");
+  b.className = "row " + cls;
+  b.innerHTML = '<span class="t"></span><span class="d"></span>';
+  b.querySelector(".t").textContent = title;
+  b.querySelector(".d").textContent = detail;
+  b.onclick = onclick;
+  return b;
+}
+
+function play(i, at) {
+  closeMenus();
+  if (i === current) { audio.currentTime = at + (at ? 0.01 : 0); audio.play().catch(() => {}); update(); }
+  else choose(i, true, at);
+}
+
 function renderList() {
   $("list").innerHTML = "";
   [["On X", s => !s.audio.includes("-yt-")], ["On YouTube", s => s.audio.includes("-yt-")]].forEach(([name, belongs]) => {
     const mine = shows.map((s, i) => i).filter(i => belongs(shows[i]));
     if (!mine.length) return;
-    const col = document.createElement("div");
+    const col = document.createElement("div"), box = document.createElement("div");
     col.innerHTML = "<h3></h3>";
     col.querySelector("h3").textContent = name;
-    mine.filter((i, k) => k < SHOWS_PER_COLUMN || i === current).forEach(i => {
-      const s = shows[i], [label, when] = showName(s.title), list = (s.stories || []).filter(st => st.n);
-      const wrap = document.createElement("div"), sel = document.createElement("select");
-      wrap.className = "pick" + (i === current ? " current" : "");
-      sel.setAttribute("aria-label", label);
-      const head = new Option(label + "  ·  " + [shortWhen(when), clock(s.duration)].filter(Boolean).join(" · "), "");
-      head.disabled = true; sel.add(head);
-      sel.add(new Option("▶  Play from the start", "start"));
-      list.forEach((st, k) => sel.add(new Option((k + 1) + ". " + st.headline + "  (" + clock(st.end - st.start) + ")", String(st.start))));
-      sel.value = "";
-      sel.onchange = () => {
-        const at = sel.value === "start" ? 0 : parseFloat(sel.value);
-        $("drawer").classList.remove("open");
-        if (i === current) { audio.currentTime = at + (at ? 0.01 : 0); audio.play().catch(() => {}); update(); }
-        else choose(i, true, at);
-      };
-      wrap.appendChild(sel);
-      col.appendChild(wrap);
-    });
-    // Everything older in one scrolling pull-down: pick a show to play it from the start.
-    const older = mine.filter((i, k) => k >= SHOWS_PER_COLUMN && i !== current);
-    if (older.length) {
-      const wrap = document.createElement("div"), sel = document.createElement("select");
-      wrap.className = "pick older";
-      sel.setAttribute("aria-label", "Older shows " + name);
-      const head = new Option("Older shows (" + older.length + ")", "");
-      head.disabled = true; sel.add(head);
-      older.forEach(i => {
-        const [label, when] = showName(shows[i].title);
-        sel.add(new Option(label + " · " + [shortWhen(when, true), clock(shows[i].duration)].filter(Boolean).join(" · "), String(i)));
+    box.className = "scroll";
+    mine.forEach(i => {
+      const s = shows[i], [label, when] = showName(s.title);
+      const head = row((i === current ? "current" : "") + (i === opened ? " open" : ""), label,
+                       [shortWhen(when, true), clock(s.duration)].filter(Boolean).join(" · "), async () => {
+        opened = opened === i ? -1 : i;
+        try { await full(i); } catch (e) { return message("Couldn't load that show. Try again in a minute."); }
+        renderList();
       });
-      sel.value = "";
-      sel.onchange = () => { $("drawer").classList.remove("open"); choose(parseInt(sel.value, 10), true, 0); };
-      wrap.appendChild(sel);
-      col.appendChild(wrap);
-    }
+      head.insertAdjacentHTML("beforeend", '<span class="v">' + (i === opened ? "▴" : "▾") + "</span>");
+      box.appendChild(head);
+      if (i === opened && s.stories) {
+        box.appendChild(row("story", "▶  Play from the start", clock(s.duration), () => play(i, 0)));
+        s.stories.filter(st => st.n).forEach((st, k) => box.appendChild(
+          row("story" + (i === current && st === story ? " playing" : ""), (k + 1) + ". " + st.headline, clock(st.end - st.start), () => play(i, st.start))));
+      }
+    });
+    col.appendChild(box);
     $("list").appendChild(col);
+  });
+  // Keep the open show (or the one playing) in view.
+  document.querySelectorAll("#list .row.open, #list .row.current").forEach(r => {
+    const box = r.parentElement; box.scrollTop = Math.max(0, r.offsetTop - box.offsetTop - 2);
   });
 }
 
@@ -275,20 +288,17 @@ function openMenu(id) {
   const menu = $(id), wasOpen = menu.classList.contains("open");
   closeMenus();
   if (wasOpen) return;
-  renderList();
+  opened = current;
   menu.querySelector(".panel").style.bottom = ($("bar").offsetHeight + 10) + "px";
-  menu.querySelector(".panel").style.maxHeight = (innerHeight - $("bar").offsetHeight - 24) + "px";
   menu.classList.add("open");
+  renderList();
 }
 function closeMenus() { document.querySelectorAll(".drawer").forEach(d => d.classList.remove("open")); }
 
 function shortTitle(title) { return title.replace(/^Part \d+: /, "").replace(/, \d{4}/, ""); }
 
 async function choose(i, play, at) {
-  if (shows[i].brief) {  // an older show: its stories and photos come from the Spark when picked
-    try { shows[i] = await (await fetch("api/show?id=" + encodeURIComponent(shows[i].id), { cache: "no-store" })).json(); }
-    catch (e) { return message("Couldn't load that show. Try again in a minute."); }
-  }
+  try { await full(i); } catch (e) { return message("Couldn't load that show. Try again in a minute."); }
   current = i;
   const s = shows[i];
   $("showTitle").textContent = shortTitle(s.title);
