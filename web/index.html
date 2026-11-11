@@ -195,23 +195,53 @@ function message(text) { $("message").textContent = text; $("message").classList
 // required and the rest (the YouTube show) optional.
 const LISTS = (document.body.dataset.lists || "api/shows").split(" ");
 
-async function load() {
-  let res;
-  try { res = await fetch(LISTS[0], { cache: "no-store" }); }
-  catch (e) { return message("Can't reach XRadio right now. Check the car's connection, then reload."); }
-  if (res.status === 401) return location.reload();
-  try { shows = await res.json(); }
-  catch (e) { return message("XRadio sent something unexpected. Reload in a minute."); }
+// The list of shows. Phones and the car keep this page in memory for days, so the list is fetched again
+// whenever the page comes back into view (and every 10 minutes while it stays open).
+let loadedAt = 0;
+async function fetchShows() {
+  const res = await fetch(LISTS[0], { cache: "no-store" });
+  if (res.status === 401) { location.reload(); return null; }
+  let list = await res.json();
   for (const url of LISTS.slice(1)) {
-    try { shows = shows.concat(await (await fetch(url, { cache: "no-store" })).json()); } catch (e) {}
+    try { list = list.concat(await (await fetch(url, { cache: "no-store" })).json()); } catch (e) {}
   }
-  if (LISTS.length > 1) shows.sort((a, b) => a.edition < b.edition ? 1 : a.edition > b.edition ? -1 : 0);
-  if (!shows.length) return message("No slideshow shows yet. The next show (7 AM or 4 PM) will have one.");
-  renderList();
-  // ?show=youtube (or another part, e.g. culture) opens on the newest show of that kind; the YouTube ad uses it.
+  if (LISTS.length > 1) list.sort((a, b) => a.edition < b.edition ? 1 : a.edition > b.edition ? -1 : 0);
+  loadedAt = Date.now();
+  return list;
+}
+
+// Open on the newest show, with the Shows list showing in date order (tapping play or outside closes it).
+function openNewest() {
   const want = new URLSearchParams(location.search).get("show");
   choose(Math.max(0, want ? shows.findIndex(s => s.ranking === want) : 0), false);
+  openMenu("drawer");
 }
+
+async function load() {
+  try { shows = await fetchShows(); }
+  catch (e) { return message("Can't reach XRadio right now. Check the car's connection, then reload."); }
+  if (!shows) return;
+  if (!shows.length) return message("No slideshow shows yet. The next show (7 AM or 4 PM) will have one.");
+  message("");
+  openNewest();
+}
+
+// Back on the page after a while: get the new list. Mid-listen, keep playing and only update the list;
+// otherwise start again at the newest show.
+async function refresh() {
+  if (document.hidden || Date.now() - loadedAt < 5 * 60e3) return;
+  let list;
+  try { list = await fetchShows(); } catch (e) { return; }
+  if (!list || !list.length) return;
+  const playing = current >= 0 && !audio.paused, id = current >= 0 ? shows[current].id : null;
+  shows = list;
+  if (playing && shows.some(s => s.id === id)) { current = shows.findIndex(s => s.id === id); renderList(); return; }
+  if (!shows.length) return;
+  openNewest();
+}
+document.addEventListener("visibilitychange", refresh);
+window.addEventListener("pageshow", e => { if (e.persisted) { loadedAt = 0; refresh(); } });
+setInterval(refresh, 10 * 60e3);
 
 function showName(title) {  // "Part 1: Top Stories, Monday, November 2, 2026, 7:00 AM" -> [Top Stories, Monday, November 2, 7:00 AM]
   const m = title.replace(/^Part \d+: /, "").replace(/, \d{4}/, "").match(/^(.+?)(?:, |: )((?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day.*)$/);
@@ -431,7 +461,7 @@ function setPlaying(on) {
   $("play").setAttribute("aria-label", on ? "Pause" : "Play");
 }
 
-$("play").onclick = () => audio.paused ? audio.play().catch(() => {}) : audio.pause();
+$("play").onclick = () => { closeMenus(); audio.paused ? audio.play().catch(() => {}) : audio.pause(); };
 $("prev").onclick = () => jump(-1);
 $("next").onclick = () => jump(1);
 $("showsBtn").onclick = () => openMenu("drawer");
