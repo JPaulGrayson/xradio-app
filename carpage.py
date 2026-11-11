@@ -151,9 +151,12 @@ def cmd_build():
             show["cover"] = pick_cover(show)
             yt_shows.append(show)
             continue
+        # Only the regular program goes public (one-off shows, e.g. the Nov 10 team edition, stay private).
+        if ranking not in c.PROGRAM:
+            continue
         # The audio is PartyLine's copy of this part: e/EDITION/partN.mp3, N in program order.
         part = "e/%s/part%d.mp3" % (show["edition"], c.PROGRAM.index(ranking) + 1)
-        if ranking not in c.PROGRAM or not os.path.isfile(os.path.join(public.SITE, part)):
+        if not os.path.isfile(os.path.join(public.SITE, part)):
             continue  # PartyLine doesn't have it (yet), so there'd be nothing to play
         show["audioUrl"] = "../partyline/" + part
         show["readUrl"] = "../partyline/e/%s/#part%d" % (show["edition"], c.PROGRAM.index(ranking) + 1)
