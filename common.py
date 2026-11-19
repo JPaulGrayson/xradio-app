@@ -195,5 +195,7 @@ def split_episode(name):
 
 
 def program_parts(cfg, now):
-    """The parts the regular program makes for this edition."""
-    return [r for r in PROGRAM if r != "culture" or half(now) in cfg.get("culture_editions", [])]
+    """The parts the regular program makes for this edition. "debate_editions" (default: both) and
+    "culture_editions" (default: none) say which editions get Part 2 and Part 3."""
+    when = {"debate": cfg.get("debate_editions", ["am", "pm"]), "culture": cfg.get("culture_editions", [])}
+    return [r for r in PROGRAM if r not in when or half(now) in when[r]]

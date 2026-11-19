@@ -1,19 +1,17 @@
 {
   "show_name": "XRadio",
   "listener_name": "Paul",
-  "target_minutes": 12,
+  "target_minutes": 25,
   "debate_minutes": 12,
   "words_per_minute": 165,
   "grok_model": "grok-4.7",
   "ranking": "important",
   "voice": {
-    "voice_id": "onwK4e9ZLuTAKqWW03F9",
-    "voice_name": "Daniel - Steady Broadcaster",
-    "model_id": "eleven_multilingual_v2",
-    "stability": 0.5,
-    "similarity_boost": 0.75,
-    "style": 0.0,
-    "speed": 1.12
+    "engine": "grok",
+    "voice_id": "leo",
+    "voice_name": "Grok Leo",
+    "language": "en",
+    "speed": 1.2
   },
   "backup_voice": {
     "engine": "grok",
@@ -25,8 +23,8 @@
   "segments": [
     {
       "title": "Top headlines",
-      "words": 350,
-      "focus": "The most important world and US national news of the last 24 hours. Skip anything covered by the other segments (Russia/Ukraine, US/Iran, business, AI).",
+      "words": 600,
+      "focus": "The most important world and US national news of the last 24 hours. Skip anything covered by the other segments (world conflicts in Russia/Ukraine and US/Iran, business, AI).",
       "handles": [
         "Reuters",
         "AP",
@@ -43,9 +41,9 @@
       ]
     },
     {
-      "title": "Russia and Ukraine",
-      "words": 300,
-      "focus": "The war and diplomacy between Russia and Ukraine: front-line changes, strikes, negotiations, aid. Always say who is making each claim, especially casualty or battlefield claims from either government.",
+      "title": "World conflicts",
+      "words": 400,
+      "focus": "The wars and confrontations involving Russia and Ukraine, and the United States and Iran (including Israel or Gulf events where they directly involve the US-Iran relationship): front-line changes, strikes, negotiations, sanctions, aid. Always say who is making each claim, especially casualty or battlefield claims from either side.",
       "handles": [
         "KyivIndependent",
         "KyivPost",
@@ -57,25 +55,14 @@
         "BBCWorld",
         "ZelenskyyUa",
         "KremlinRussia_E",
-        "mfa_russia"
-      ]
-    },
-    {
-      "title": "The US and Iran",
-      "words": 250,
-      "focus": "Relations, tensions, talks, sanctions and military activity between the United States and Iran, including Israel or Gulf events where they directly involve the US-Iran relationship. Attribute every claim.",
-      "handles": [
-        "Reuters",
-        "AP",
-        "AFP",
+        "mfa_russia",
         "StateDept",
         "CENTCOM",
         "WhiteHouse",
         "DeptofWar",
         "IRIMFA_EN",
         "araghchi",
-        "AlMonitor",
-        "BBCWorld"
+        "AlMonitor"
       ]
     },
     {
@@ -114,12 +101,11 @@
       ]
     }
   ],
-  "transistor_show_id": "84867",
   "debate_segments": [
     {
-      "title": "Culture and society",
+      "title": "The culture war",
       "words": 450,
-      "focus": "The social and cultural controversies people on X are fighting about today: free speech, religion, gender, race, education, crime and policing, immigration as a social issue, media and celebrities, viral incidents and outrage cycles."
+      "focus": "The single most heated culture-war fight on X today (free speech, religion, gender, race, education, crime and policing, immigration as a social issue, media and celebrities, viral incidents and outrage cycles), with the strongest case each side is making."
     },
     {
       "title": "Politics",
@@ -156,9 +142,7 @@
     "feedback_url": "https://docs.google.com/forms/d/e/1FAIpQLSd5HGBNvOHvHGdtysizhQldT6vl61pdbcIP3ju93bJpwewSTw/viewform",
     "home_url": "https://jpaulgrayson.github.io/"
   },
-  "culture_editions": [
-    "pm"
-  ],
+  "culture_editions": [],
   "culture_minutes": 12,
   "culture_voice": {
     "engine": "grok",
@@ -196,19 +180,8 @@
       {
         "id": "youtube",
         "name": "YouTube",
-        "max_minutes": 60,
+        "max_minutes": 40,
         "topics": [
-          {
-            "title": "AI and technology",
-            "query": "AI news",
-            "days": 2,
-            "note": "News about AI and technology companies, products and research. Not tutorials, get-rich-with-AI pitches or tool ads.",
-            "prefer_channels": [
-              "AI Explained",
-              "Two Minute Papers",
-              "Bloomberg Technology"
-            ]
-          },
           {
             "title": "Space",
             "query": "SpaceX|Starship|NASA|astronomy",
@@ -241,30 +214,6 @@
             "note": "A new study or trial from the last month, explained by doctors or researchers. Not supplement or product pitches, and not general advice restated."
           },
           {
-            "title": "Russia and Ukraine",
-            "query": "Ukraine Russia war",
-            "days": 1,
-            "note": "News reporting on the war: fighting, strikes, diplomacy. Prefer straight reporting over opinion.",
-            "prefer_channels": [
-              "Reuters",
-              "Associated Press",
-              "PBS NewsHour",
-              "BBC News"
-            ]
-          },
-          {
-            "title": "The US and Iran",
-            "query": "Iran United States",
-            "days": 1,
-            "note": "News reporting on the US and Iran: military moves, talks, sanctions. Prefer straight reporting over opinion.",
-            "prefer_channels": [
-              "Reuters",
-              "Associated Press",
-              "PBS NewsHour",
-              "BBC News"
-            ]
-          },
-          {
             "title": "Major news",
             "query": "news today",
             "days": 1,
@@ -275,12 +224,6 @@
               "PBS NewsHour",
               "BBC News"
             ]
-          },
-          {
-            "title": "Culture",
-            "query": "culture war",
-            "days": 3,
-            "note": "Arguments about society and values (schools, speech, religion, identity, the media). Not video-game sales, entertainment gossip or reviews of games, films or shows."
           }
         ]
       },
@@ -289,7 +232,21 @@
         "name": "YouTube AI",
         "max_minutes": 35,
         "min_videos": 3,
-        "trusted": ["@markets", "@BloombergTech", "@aiexplained-official", "@TwoMinutePapers", "@CNBC", "@CNBCtelevision", "@WSJNews", "@TheVerge", "@WIRED", "@FORTUNE", "@BBCNews", "@Reuters", "@PBSNewsHour"],
+        "trusted": [
+          "@markets",
+          "@BloombergTech",
+          "@aiexplained-official",
+          "@TwoMinutePapers",
+          "@CNBC",
+          "@CNBCtelevision",
+          "@WSJNews",
+          "@TheVerge",
+          "@WIRED",
+          "@FORTUNE",
+          "@BBCNews",
+          "@Reuters",
+          "@PBSNewsHour"
+        ],
         "topics": [
           {
             "title": "AI news",
@@ -354,7 +311,16 @@
         "name": "YouTube World Conflicts",
         "max_minutes": 35,
         "min_videos": 3,
-        "trusted": ["@Reuters", "@AssociatedPress", "@BBCNews", "@dwnews", "@SkyNews", "@TheEconomist", "@aljazeeraenglish", "@PBSNewsHour"],
+        "trusted": [
+          "@Reuters",
+          "@AssociatedPress",
+          "@BBCNews",
+          "@dwnews",
+          "@SkyNews",
+          "@TheEconomist",
+          "@aljazeeraenglish",
+          "@PBSNewsHour"
+        ],
         "topics": [
           {
             "title": "Ukraine: the front line",
@@ -463,5 +429,18 @@
     "yt_url": "../xradio-yt/",
     "repo": "github-xradio:JPaulGrayson/xradio.git",
     "yt_repo": "github-xradio-yt:JPaulGrayson/xradio-yt.git"
-  }
+  },
+  "eleven_voice_retired": {
+    "voice_id": "onwK4e9ZLuTAKqWW03F9",
+    "voice_name": "Daniel - Steady Broadcaster",
+    "model_id": "eleven_multilingual_v2",
+    "stability": 0.5,
+    "similarity_boost": 0.75,
+    "style": 0.0,
+    "speed": 1.12
+  },
+  "transistor_show_id_retired": "84867",
+  "debate_editions": [
+    "pm"
+  ]
 }

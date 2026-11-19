@@ -138,6 +138,11 @@ class Program(unittest.TestCase):
         with open(os.path.join(common.HERE, "config.json")) as f:
             self.cfg = json.load(f)
         self.cfg.pop("transistor_show_id", None)
+        # A fixed full program (Part 2 both editions, Part 3 in the afternoon, ElevenLabs first) so the
+        # tests cover every path whatever the live schedule and voice are.
+        self.cfg.update(debate_editions=["am", "pm"], culture_editions=["pm"])
+        if "eleven_voice_retired" in self.cfg:
+            self.cfg["voice"] = self.cfg["eleven_voice_retired"]
         self.cfg["public"] = dict(self.cfg["public"], repo="")
         self.cfg["carpage"] = dict(self.cfg.get("carpage", {}), repo="", yt_repo="")  # never publish from tests
         self.patches = [mock.patch.object(m, "EPISODES", episodes) for m in (common, xradio, web)]
@@ -213,6 +218,13 @@ class Program(unittest.TestCase):
         when, _ = self.run_program(7)
         self.assertFalse(os.path.exists(common.episode_base(when, "culture") + ".md"))
         self.assertTrue(os.path.exists(common.episode_base(when, "debate") + ".mp3"))
+
+    def test_debate_editions_choose_when_part_2_runs(self):
+        self.cfg.update(debate_editions=["pm"], culture_editions=[])
+        when, _ = self.run_program(7)
+        self.assertTrue(os.path.exists(common.episode_base(when, "important") + ".mp3"))
+        self.assertFalse(os.path.exists(common.episode_base(when, "debate") + ".md"))
+        self.assertEqual(common.program_parts(self.cfg, when.replace(hour=16)), ["important", "debate"])
 
     def test_low_credits_switch_to_the_backup_voice(self):
         with mock.patch.object(voice, "eleven_characters_left", lambda: 100):
