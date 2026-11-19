@@ -233,4 +233,5 @@ ASSEMBLE_EXTRA = {
     "culture": "- this is Part 3, Culture Wars, the day's most heated culture-war fights on X, analyzed; keep the "
                "opening to two sentences; the close should say this was Part 3 and sign off for the day",
 }
+LAST_PART = "- the close should sign off for now; no other part follows this edition"
 CULTURE_NEXT = " and that Part 3, Culture Wars, comes next"

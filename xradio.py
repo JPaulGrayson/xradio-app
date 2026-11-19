@@ -165,6 +165,8 @@ def build_script(cfg, now, ranking, recap=None, earlier=None):
 
     print("Assembling the show ...", flush=True)
     extra = prompts.ASSEMBLE_EXTRA.get(ranking, "")
+    if ranking == "important" and "debate" not in program_parts(cfg, now):
+        extra = prompts.LAST_PART  # no Part 2 this edition
     if ranking == "debate" and "culture" in program_parts(cfg, now):
         extra += prompts.CULTURE_NEXT
     script, _, _ = grok(cfg, prompts.ASSEMBLE_PROMPT.format(

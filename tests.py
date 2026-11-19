@@ -103,8 +103,12 @@ class Editions(unittest.TestCase):
 STORY_POST = "https://x.com/someone/status/%d"
 
 
+SENT_PROMPTS = []
+
+
 def fake_grok(cfg, prompt, tools=None):
     """Research prompts get a segment with two stories; the editor's prompt gets the segments joined."""
+    SENT_PROMPTS.append(prompt)
     if prompt.startswith("You are the editor"):
         body = prompt.split("Reply with only the finished script text.", 1)[1]
         segs = [s.split("\n", 1)[1] for s in body.strip().split("\n\n[") if "\n" in s]
@@ -221,10 +225,13 @@ class Program(unittest.TestCase):
 
     def test_debate_editions_choose_when_part_2_runs(self):
         self.cfg.update(debate_editions=["pm"], culture_editions=[])
+        SENT_PROMPTS.clear()
         when, _ = self.run_program(7)
         self.assertTrue(os.path.exists(common.episode_base(when, "important") + ".mp3"))
         self.assertFalse(os.path.exists(common.episode_base(when, "debate") + ".md"))
         self.assertEqual(common.program_parts(self.cfg, when.replace(hour=16)), ["important", "debate"])
+        assemble = [p for p in SENT_PROMPTS if "comes next" in p or "no other part follows" in p]
+        self.assertTrue(assemble and "no other part follows" in assemble[-1] and "Part 2, The Debate, comes next" not in assemble[-1])
 
     def test_low_credits_switch_to_the_backup_voice(self):
         with mock.patch.object(voice, "eleven_characters_left", lambda: 100):
