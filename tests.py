@@ -4,6 +4,7 @@
 They use no API keys and spend nothing: Grok, the voices and X's embed service are replaced by stand-ins,
 and episodes are written to a temporary folder."""
 import datetime as dt
+import email.utils
 import io
 import json
 import os
@@ -19,6 +20,7 @@ from unittest import mock
 
 import carpage
 import common
+import aligned
 import ondemand
 import public
 import slides
@@ -161,6 +163,7 @@ class Program(unittest.TestCase):
             mock.patch.object(xradio, "load_config", lambda: json.loads(json.dumps(self.cfg))),
             mock.patch.object(public.c, "load_config", lambda: json.loads(json.dumps(self.cfg))),
             mock.patch.object(public, "SITE", os.path.join(self.tmp, "site")),
+            mock.patch.object(aligned, "fetch", lambda *a, **k: ALIGNED_FEED),  # never the network
             mock.patch.dict(os.environ, {"XAI_API_KEY": "test", "ELEVENLABS_API_KEY": "test"}),
         ]
         for p in self.patches:
@@ -396,6 +399,46 @@ def fake_ondemand_grok(cfg, prompt, tools=None):
     return "```json\n%s\n```" % json.dumps(data), [], {"x_posts_fetched": 20}
 
 
+def aligned_feed(now):
+    """A small Aligned News feed: two fresh stories and one from last week."""
+    item = """<item><title>%s</title><link>https://x.com/%s/status/%d</link><description>%s</description>
+      <author>%s</author><pubDate>%s</pubDate><category>companies</category></item>"""
+    rows = [("Lab ships a new model &amp; tools", "LabOne", 11, "It is out today.", "Lab One", now - dt.timedelta(hours=2)),
+            ("Chip maker names a CEO", "ChipCo", 12, "A new boss.", "ChipCo", now - dt.timedelta(hours=20)),
+            ("Old story", "Someone", 13, "Last week.", "Someone", now - dt.timedelta(days=6))]
+    return """<?xml version="1.0"?><rss version="2.0"><channel><title>Aligned</title>%s</channel></rss>""" % "".join(
+        item % (h, who, n, d, a, email.utils.format_datetime(w)) for h, who, n, d, a, w in rows)
+
+
+ALIGNED_FEED = aligned_feed(dt.datetime.now(dt.timezone.utc))
+
+
+class Aligned(unittest.TestCase):
+    def test_feed_is_read_and_filtered_by_age(self):
+        stories = aligned.recent(24, text=ALIGNED_FEED)
+        self.assertEqual([s["headline"] for s in stories], ["Lab ships a new model & tools", "Chip maker names a CEO"])
+        self.assertEqual(stories[0]["handle"], "LabOne")
+        self.assertEqual(len(aligned.recent(24 * 7, text=ALIGNED_FEED)), 3)
+        self.assertEqual(aligned.recent(24, text="not xml"), [])
+        self.assertIn("post: https://x.com/LabOne/status/11", aligned.listing(stories))
+
+    def test_ai_segment_gets_leads_and_can_read_their_posts(self):
+        cfg = {"show_name": "XRadio"}
+        seg = {"title": "Artificial intelligence", "focus": "AI", "handles": ["h%d" % i for i in range(12)] + ["ChipCo"],
+               "leads": "aligned"}
+        with mock.patch.object(aligned, "fetch", lambda *a, **k: ALIGNED_FEED), redirect_stdout(io.StringIO()):
+            prompt, tools = xradio.segment_request(cfg, seg, "important", "2026-11-23", "2026-11-25", 300, [], None)
+            plain, plain_tools = xradio.segment_request(cfg, dict(seg, leads=""), "important", "2026-11-23", "2026-11-25",
+                                                         300, [], None)
+        self.assertIn("Aligned News", prompt)
+        self.assertIn("Lab ships a new model & tools", prompt)
+        self.assertNotIn("Old story", prompt)
+        self.assertEqual(tools[0]["allowed_x_handles"][-1], "LabOne")  # ChipCo was already there: no repeat
+        self.assertEqual(len(tools[0]["allowed_x_handles"]), 14)
+        self.assertNotIn("Aligned News", plain)
+        self.assertEqual(len(plain_tools[0]["allowed_x_handles"]), 13)
+
+
 class OnDemand(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="xradio-od-")
@@ -483,7 +526,7 @@ class OnDemand(unittest.TestCase):
             self.assertEqual(popen.call_args[0][0][-2:], ["ask", "RV parks in Texas"])
             self.assertEqual(web.start_show({"kind": "topic", "topic": "ai"})[0], 409)  # one at a time
         state = web.ondemand_state()
-        self.assertEqual(state["topics"][0], {"id": "ai", "title": "The AI labs", "experts": 45})
+        self.assertEqual(state["topics"][0], {"id": "ai", "title": "The AI labs", "experts": 45, "index": ""})
         self.assertEqual(state["jobs"][0]["state"], "making")
 
     def test_a_failed_api_call_is_reported(self):
@@ -513,6 +556,24 @@ class OnDemand(unittest.TestCase):
         with mock.patch.object(ondemand, "grok", rewrites), redirect_stdout(io.StringIO()):
             script, _ = ondemand.write_story_list(self.cfg, "x", [], {"posts": 0, "profiles": 0})
         self.assertEqual(script, "Hello.\nOne is here.\nTwo is here.")
+
+    def test_aligned_topic_picks_from_the_feed(self):
+        self.cfg["ondemand"]["topics"].append({"id": "aligned", "title": "Aligned News AI", "index": "aligned", "days": 3})
+        SENT_PROMPTS.clear()
+        with mock.patch.object(aligned, "fetch", lambda *a, **k: ALIGNED_FEED), redirect_stdout(io.StringIO()):
+            ondemand.run_job("topic", ["aligned"])
+        job = ondemand.read_json(ondemand.JOBS, [])[-1]
+        self.assertEqual(job["state"], "ready")
+        self.assertEqual(len(SENT_PROMPTS), 1)  # no expert scans: one writing call
+        self.assertIn("Chip maker names a CEO", SENT_PROMPTS[0])
+        self.assertNotIn("Old story", SENT_PROMPTS[0])
+        show = web.read_show(job["show"])
+        self.assertEqual(show["stories"][1]["segment"], "Aligned News")
+        self.assertIsNone(ondemand.match_topic(self.cfg, "space news"))  # "news" doesn't pick the Aligned topic
+        with mock.patch.object(aligned, "fetch", lambda *a, **k: ""), redirect_stdout(io.StringIO()), \
+                self.assertRaises(RuntimeError):
+            ondemand.run_job("topic", ["aligned"])
+        self.assertEqual(ondemand.read_json(ondemand.JOBS, [])[-1]["state"], "failed")
 
     def test_typed_topic_uses_matching_experts(self):
         self.assertEqual(ondemand.match_topic(self.cfg, "what are the AI labs doing")["id"], "ai")

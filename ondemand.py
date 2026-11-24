@@ -29,6 +29,7 @@ if not os.environ.get("TZ"):
     os.environ["TZ"] = "America/Chicago"
     time.tzset()
 
+import aligned
 import prompts
 import slides
 import voice
@@ -135,7 +136,8 @@ def match_topic(cfg, text):
     """The preset topic a typed request names (by its id or title), if any."""
     low = text.lower()
     for t in settings(cfg)["topics"]:
-        words = [t["id"]] + re.findall(r"[a-z]{4,}", t["title"].lower())
+        # An index topic ("Aligned News AI") matches only by its id: "news" would match everything.
+        words = [t["id"]] + ([] if t.get("index") else re.findall(r"[a-z]{4,}", t["title"].lower()))
         if any(re.search(r"\b%s\b" % re.escape(w), low) for w in words):
             return t
     return None
@@ -280,7 +282,20 @@ def build_topic(cfg, topic=None, asked=None, now=None):
     to_date = (now.date() + dt.timedelta(days=1)).isoformat()
     words = int(s["minutes"] * cfg["words_per_minute"])
     base = new_base(now)
-    if topic and topic.get("experts"):
+    if topic and topic.get("index") == "aligned":
+        picks = aligned.recent(24 * topic.get("days", 3), now=now)[:25]
+        if not picks:
+            raise RuntimeError("The Aligned News feed has no recent stories (or couldn't be reached).")
+        prompt = prompts.INDEX_WRITE.format(show=cfg["show_name"], title=title, when=when_words(now),
+                                            stories=aligned.listing(picks), count=min(s.get("stories", 5), len(picks)),
+                                            words=words, credibility=prompts.CREDIBILITY, style=prompts.STYLE,
+                                            marks=prompts.STORY_MARKS)
+        tools = [{"type": "x_search", "from_date": from_date, "to_date": to_date}]
+        print("Writing from %d Aligned News stories ..." % len(picks), flush=True)
+        script, stories = write_story_list(cfg, prompt, tools, usage)
+        for st in stories:
+            st["segment"] = "Aligned News"
+    elif topic and topic.get("experts"):
         ranked = rank_stories(cfg, scan_experts(cfg, topic, focus, from_date, to_date, usage), s.get("stories", 5), usage)
         if not ranked:
             raise RuntimeError("The experts haven't posted about this lately.")

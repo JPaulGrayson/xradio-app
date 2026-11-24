@@ -260,7 +260,7 @@ def ondemand_state():
     cfg = load_config()
     s = ondemand.settings(cfg)
     usd, shows = ondemand.spent_today()
-    return {"topics": [{"id": t["id"], "title": t["title"], "experts": len(t.get("experts", []))} for t in s["topics"]],
+    return {"topics": [{"id": t["id"], "title": t["title"], "experts": len(t.get("experts", [])), "index": t.get("index", "")} for t in s["topics"]],
             "jobs": ondemand.recent_jobs(), "spent": round(usd, 2), "limit": s["daily_limit_usd"], "shows": shows}
 
 

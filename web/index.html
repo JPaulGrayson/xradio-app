@@ -588,7 +588,8 @@ async function setUpMake() {
   st.topics.forEach(t => {
     const b = document.createElement("button");
     b.className = "chip"; b.textContent = t.title;
-    b.title = t.experts ? "Stories ranked by " + t.experts + " experts on X" : "";
+    b.title = t.index === "aligned" ? "Stories picked by Aligned News"
+      : t.experts ? "Stories ranked by " + t.experts + " experts on X" : "";
     b.onclick = () => make({ kind: "topic", topic: t.id }, b);
     $("topicChips").appendChild(b);
   });

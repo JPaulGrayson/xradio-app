@@ -291,6 +291,40 @@ Reply with only a JSON object in a ```json fenced block, shaped like:
 "posts": ["https://x.com/..."], "credibility": "...", "check": "one line on what the replies showed"}}]}}
 """
 
+# A show picked from the Aligned News index (aligned.py): its curated AI stories, then Grok reads the posts.
+INDEX_WRITE = """You are the researcher and writer for {show}, a radio show made on request for one listener \
+who is driving. This show is about {title}, made {when}.
+
+These are the latest stories picked by Aligned News, an index built from 63 curated lists of AI and tech \
+experts on X (newest first):
+{stories}
+
+Choose the {count} most significant for a listener who follows AI closely: real announcements, results, \
+launches, deals and policy, not minor product updates. Use X search to open each chosen post and its \
+thread, check the facts, and add context and what informed people make of it. Skip any story that turns \
+out to be unconfirmed rumor. Lead with the most important story.
+
+{credibility}
+
+Write the script for a single host, about {words} words: open with one sentence naming the show and topic, \
+then go straight into the first story; close with one sentence on what to watch next.
+{style}
+
+{marks}
+
+Reply with only a JSON object in a ```json fenced block, shaped like:
+{{"script": "...", "stories": [{{"headline": "...", "sources": ["account name or post URL", "..."], \
+"posts": ["https://x.com/..."], "credibility": "...", "check": "one line on what the replies showed"}}]}}
+"""
+
+# Added to a news segment with "leads": "aligned" (the AI segment).
+INDEX_LEADS = """Leads: Aligned News, an index built from curated lists of AI experts on X, picked these \
+stories in the last day. Check them on X like any other post and use the ones that matter most, alongside \
+what you find yourself:
+%s
+
+"""
+
 # A typed-in topic: all of X, plus the web for context.
 ASK_PROMPT = """You are the researcher and writer for {show}, a radio show made on request for one listener \
 who is driving. They asked for a show about: {topic}

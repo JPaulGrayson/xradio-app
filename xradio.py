@@ -33,6 +33,7 @@ import shutil
 import subprocess
 import sys
 
+import aligned
 import carpage
 import prompts
 import public
@@ -118,12 +119,21 @@ def segment_request(cfg, seg, ranking, from_date, to_date, words, avoid, earlier
         return prompt, tools
     seg_ranking = seg.get("ranking") or ranking
     print("Researching: %s (%s) ..." % (seg["title"], seg_ranking), flush=True)
-    tools = [{"type": "x_search", "allowed_x_handles": seg["handles"][:20], "from_date": from_date, "to_date": to_date}]
+    handles, leads = seg["handles"][:20], ""
+    if seg.get("leads") == "aligned":
+        picks = aligned.recent(24)[:10]
+        if picks:
+            print("  with %d Aligned News leads" % len(picks), flush=True)
+            leads = prompts.INDEX_LEADS % aligned.listing(picks)
+            # Let the search read the lead posts too (X search takes at most 20 accounts).
+            extra = [i["handle"] for i in picks if i["handle"] and i["handle"].lower() not in {h.lower() for h in handles}]
+            handles = (handles + list(dict.fromkeys(extra)))[:20]
+    tools = [{"type": "x_search", "allowed_x_handles": handles, "from_date": from_date, "to_date": to_date}]
     before = (earlier or {}).get(seg["title"])
     prompt = prompts.SEGMENT_PROMPT.format(
         show=cfg["show_name"], title=seg["title"], focus=seg["focus"], pick=RANKINGS[seg_ranking]["pick"],
         credibility=prompts.CREDIBILITY, style=prompts.STYLE, from_date=from_date, words=words,
-        marks=prompts.STORY_MARKS, earlier=prompts.EARLIER_NOTE % lines(before) if before else "")
+        marks=prompts.STORY_MARKS, earlier=(prompts.EARLIER_NOTE % lines(before) if before else "") + leads)
     return prompt, tools
 
 

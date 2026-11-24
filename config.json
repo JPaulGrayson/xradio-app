@@ -98,7 +98,8 @@
         "ylecun",
         "emollick",
         "nvidia"
-      ]
+      ],
+      "leads": "aligned"
     }
   ],
   "debate_segments": [
@@ -498,6 +499,13 @@
           "sundarpichai",
           "elonmusk"
         ]
+      },
+      {
+        "id": "aligned",
+        "title": "Aligned News AI",
+        "index": "aligned",
+        "days": 3,
+        "focus": "The AI and tech stories Aligned News's curated expert lists picked"
       },
       {
         "id": "space",
