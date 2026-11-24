@@ -342,3 +342,15 @@ Reply with only a JSON object in a ```json fenced block, shaped like:
 {{"script": "...", "stories": [{{"headline": "...", "sources": ["account name or post URL", "..."], \
 "posts": ["https://x.com/..."], "credibility": "...", "check": "one line on what is established"}}]}}
 """
+
+# The writer forgot the story markers: put them in without changing a word.
+ADD_MARKERS = """Below is a radio script and the list of stories it covers, in order. Put a line containing only \
+[[STORY n]] right before the sentence where story n begins (n from the list). Do not change, add or remove \
+any other words. Reply with only the script.
+
+Stories:
+{stories}
+
+Script:
+{script}
+"""

@@ -15,12 +15,19 @@ Spending: every show's X search cost (plus a flat allowance for Grok's writing a
 episodes/ondemand-spend.json; a new show is refused once today's total reaches "daily_limit_usd".
 Shows are saved as episodes/xradio-DATE-od-tHHMMSS.* and appear in the page's "On demand" list.
 """
+import concurrent.futures
 import datetime as dt
 import fcntl
 import json
 import os
 import re
 import sys
+import time
+
+# Paul's time, for show titles and the daily limit (the Spark's clock is UTC; the web page imports this too).
+if not os.environ.get("TZ"):
+    os.environ["TZ"] = "America/Chicago"
+    time.tzset()
 
 import prompts
 import slides
@@ -142,10 +149,15 @@ def scan_experts(cfg, topic, focus, from_date, to_date, usage):
     """Each group of up to 20 experts: what they posted about. Returns candidate stories with the experts
     (handles) behind each and their post URLs."""
     found = []
-    for group in chunks(list(dict.fromkeys(topic["experts"])), HANDLES_PER_SEARCH):
-        print("Scanning %d experts ..." % len(group), flush=True)
+    groups = chunks(list(dict.fromkeys(topic["experts"])), HANDLES_PER_SEARCH)
+    print("Scanning %d experts in %d groups ..." % (sum(map(len, groups)), len(groups)), flush=True)
+
+    def scan(group):
         tools = [{"type": "x_search", "allowed_x_handles": group, "from_date": from_date, "to_date": to_date}]
-        text, _, use = grok(cfg, prompts.EXPERT_SCAN.format(topic=topic["title"], focus=focus, from_date=from_date), tools)
+        return grok(cfg, prompts.EXPERT_SCAN.format(topic=topic["title"], focus=focus, from_date=from_date), tools)
+    with concurrent.futures.ThreadPoolExecutor(len(groups)) as pool:
+        replies = list(pool.map(scan, groups))
+    for group, (text, _, use) in zip(groups, replies):
         tally(usage, use)
         data = parse_json_block(text) or {}
         for st in data.get("stories") or []:
@@ -199,6 +211,8 @@ def write_story_list(cfg, prompt, tools, usage):
     data = parse_json_block(text) or {"script": text, "stories": []}
     stories = [st for st in data.get("stories") or [] if isinstance(st, dict)]
     script = str(data.get("script", "")).strip()
+    if len(stories) > 1 and len(set(STORY_RE.findall(script))) < len(stories):
+        script = add_markers(cfg, script, stories) or script
     if not stories:
         cited = [u for u in dict.fromkeys(urls) if slides.POST_ID_RE.search(u)]
         stories = [{"headline": "", "credibility": "", "posts": cited[:slides.MAX_SLIDES]}]
@@ -214,6 +228,22 @@ def write_story_list(cfg, prompt, tools, usage):
             return m.group(0)
         return ""
     return STORY_RE.sub(keep, script), stories
+
+
+def add_markers(cfg, script, stories):
+    """The writer left out the [[STORY n]] lines: ask Grok (no search, cheap) to put them in, so the show
+    gets its story list and photos. None if that fails or changes the words."""
+    heads = "\n".join("%d. %s" % (i, st.get("headline", "")) for i, st in enumerate(stories, 1))
+    try:
+        text, _, _ = grok(cfg, prompts.ADD_MARKERS.format(stories=heads, script=STORY_RE.sub("", script)))
+    except (Exception, SystemExit) as e:  # noqa: BLE001 - the show still works without markers
+        print("Couldn't add story markers (%s)" % e, flush=True)
+        return None
+    words = lambda t: re.sub(r"\W+", "", STORY_RE.sub("", t)).lower()
+    if not STORY_RE.search(text) or abs(len(words(text)) - len(words(script))) > 0.03 * len(words(script)):
+        print("Story markers not added (the reply changed the script)", flush=True)
+        return None
+    return text.strip()
 
 
 def finish(cfg, base, heading, script, stories, usage, segment):

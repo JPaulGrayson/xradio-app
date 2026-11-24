@@ -495,6 +495,25 @@ class OnDemand(unittest.TestCase):
         self.assertEqual(job["state"], "failed")
         self.assertIn("failed (500)", job["error"])
 
+    def test_missing_story_markers_are_added(self):
+        def no_markers(cfg, prompt, tools=None):
+            if prompt.startswith("Below is a radio script"):
+                return "Hello.\n[[STORY 1]]\nOne is here.\n[[STORY 2]]\nTwo is here.", [], {}
+            data = {"script": "Hello.\nOne is here.\nTwo is here.",
+                    "stories": [{"headline": "One"}, {"headline": "Two"}]}
+            return "```json\n%s\n```" % json.dumps(data), [], {}
+        with mock.patch.object(ondemand, "grok", no_markers), redirect_stdout(io.StringIO()):
+            script, stories = ondemand.write_story_list(self.cfg, "x", [], {"posts": 0, "profiles": 0})
+        self.assertEqual(common.STORY_RE.findall(script), ["1", "2"])
+
+        def rewrites(cfg, prompt, tools=None):  # a reply that changes the words is not used
+            if prompt.startswith("Below is a radio script"):
+                return "[[STORY 1]] Something else entirely, much longer than before.", [], {}
+            return no_markers(cfg, prompt, tools)
+        with mock.patch.object(ondemand, "grok", rewrites), redirect_stdout(io.StringIO()):
+            script, _ = ondemand.write_story_list(self.cfg, "x", [], {"posts": 0, "profiles": 0})
+        self.assertEqual(script, "Hello.\nOne is here.\nTwo is here.")
+
     def test_typed_topic_uses_matching_experts(self):
         self.assertEqual(ondemand.match_topic(self.cfg, "what are the AI labs doing")["id"], "ai")
         self.assertIsNone(ondemand.match_topic(self.cfg, "RV parks in Texas"))
