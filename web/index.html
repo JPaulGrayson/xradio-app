@@ -114,6 +114,11 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .row .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; font-weight: 600; }
 .row .d { color: var(--muted); font-size: 15px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .row .v { color: var(--muted); font-size: 14px; width: 14px; }
+.row.show { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 8px;
+  align-content: center; row-gap: 1px; }
+.row.show .t { grid-column: 1; grid-row: 1; }
+.row.show .d { grid-column: 1; grid-row: 2; font-size: 14px; overflow: hidden; text-overflow: ellipsis; }
+.row.show .v { grid-column: 2; grid-row: 1 / 3; align-self: center; }
 .row.current .t { color: var(--accent); }
 .row.open { background: #17202b; }
 .row.story { height: 44px; padding-left: 34px; background: #0f151c; }
@@ -237,7 +242,8 @@ async function fetchShows() {
 // Open on the newest show, with the Shows list showing in date order (tapping play or outside closes it).
 function openNewest() {
   const want = new URLSearchParams(location.search).get("show");
-  choose(Math.max(0, want ? shows.findIndex(s => s.ranking === want) : 0), false);
+  const regular = shows.findIndex(s => !s.audio.includes("-od-"));
+  choose(Math.max(0, want ? shows.findIndex(s => s.ranking === want) : regular), false);
   openMenu("drawer");
 }
 
@@ -316,7 +322,7 @@ function renderList() {
     box.className = "scroll";
     mine.forEach(i => {
       const s = shows[i], [label, when] = showName(s.title);
-      const head = row((i === current ? "current" : "") + (i === opened ? " open" : ""), label,
+      const head = row("show" + (i === current ? " current" : "") + (i === opened ? " open" : ""), label,
                        [shortWhen(when, true), clock(s.duration)].filter(Boolean).join(" · "), async () => {
         opened = opened === i ? -1 : i;
         try { await full(i); } catch (e) { return message("Couldn't load that show. Try again in a minute."); }
