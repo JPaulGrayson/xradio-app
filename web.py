@@ -17,11 +17,14 @@ import json
 import re
 import os
 import secrets
+import subprocess
 import sys
+import threading
 import time
 import urllib.parse
 
-from common import ENV, EPISODES, HERE, PROGRAM, read_env, split_episode
+import ondemand
+from common import ENV, EPISODES, HERE, PROGRAM, load_config, read_env, split_episode
 
 PAGE = os.path.join(HERE, "web", "index.html")
 # Tailscale Funnel publishes the page under this path and strips it before passing requests on; the pages
@@ -165,6 +168,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             show = read_show(sid) if re.fullmatch(r"[a-z0-9-]+", sid) else None
             if show:
                 return self.send(200, json.dumps(show), "application/json")
+        if path == "/api/ondemand":
+            return self.send(200, json.dumps(ondemand_state()), "application/json")
         if path == "/posts":
             return self.send(200, posts_page())
         if path.startswith("/media/"):
@@ -176,6 +181,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send(404, "Not found.", "text/plain")
 
     def do_POST(self):
+        if self.route() == "/api/make":
+            if not self.signed_in():
+                return self.send(401, "Sign in first.", "text/plain")
+            try:
+                length = min(int(self.headers.get("Content-Length") or 0), 4096)
+                req = json.loads(self.rfile.read(length) or b"{}")
+            except ValueError:
+                req = None
+            if not isinstance(req, dict) or "application/json" not in self.headers.get("Content-Type", ""):
+                return self.send(400, json.dumps({"error": "Bad request."}), "application/json")
+            code, reply = start_show(req)
+            return self.send(code, json.dumps(reply), "application/json")
         if self.route() != "/login":
             return self.send(404, "Not found.", "text/plain")
         now = time.time()
@@ -232,6 +249,52 @@ def show_index():
     (the page fetches /api/show?id= when one is picked), so the list stays small for the car."""
     shows = list_shows(limit=10 ** 6, skip_tests=True)
     return shows[:SHOWS_LISTED] + [dict({k: s[k] for k in BRIEF_KEYS if k in s}, brief=True) for s in shows[SHOWS_LISTED:]]
+
+
+# ---------- on demand ----------
+
+MAKING = threading.Lock()  # one check-and-start at a time
+
+
+def ondemand_state():
+    cfg = load_config()
+    s = ondemand.settings(cfg)
+    usd, shows = ondemand.spent_today()
+    return {"topics": [{"id": t["id"], "title": t["title"], "experts": len(t.get("experts", []))} for t in s["topics"]],
+            "jobs": ondemand.recent_jobs(), "spent": round(usd, 2), "limit": s["daily_limit_usd"], "shows": shows}
+
+
+def start_show(req):
+    """Start building an on-demand show in the background: (HTTP status, reply for the page)."""
+    cfg = load_config()
+    kind = req.get("kind")
+    if kind == "topic" and ondemand.topic_by_id(cfg, str(req.get("topic", ""))):
+        args, label = [str(req["topic"])], ondemand.topic_by_id(cfg, str(req["topic"]))["title"]
+    elif kind == "ask":
+        text = re.sub(r"[\x00-\x1f]+", " ", str(req.get("text", ""))).strip()[:120]
+        if len(text) < 3:
+            return 400, {"error": "Type a topic first."}
+        args, label = [text], text
+    elif kind == "deeper" and re.fullmatch(r"[a-z0-9-]+", str(req.get("show", ""))) and isinstance(req.get("n"), int):
+        if not os.path.exists(os.path.join(EPISODES, req["show"] + ".slides.json")):
+            return 404, {"error": "That show is gone."}
+        args, label = [req["show"], str(req["n"])], "Deeper: " + str(req.get("headline", "this story"))[:90]
+    else:
+        return 400, {"error": "Bad request."}
+    with MAKING:
+        refusal = ondemand.can_start(cfg)
+        if refusal:
+            return 409, {"error": refusal}
+        job = time.strftime("job%Y%m%d%H%M%S")
+        logs = os.path.join(EPISODES, "ondemand-logs")
+        os.makedirs(logs, exist_ok=True)
+        ondemand.record_job(job, state="making", kind=kind, label=label,
+                            started=time.strftime("%Y-%m-%dT%H:%M:%S"))
+        with open(os.path.join(logs, job + ".log"), "w") as log:
+            subprocess.Popen([sys.executable, os.path.join(HERE, "ondemand.py"), kind] + args, cwd=HERE,
+                             env=dict(os.environ, XRADIO_JOB=job, PYTHONUNBUFFERED="1"),
+                             stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+    return 200, {"job": job, "label": label}
 
 
 def posts_page(editions=4):

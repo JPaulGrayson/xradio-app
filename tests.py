@@ -7,6 +7,7 @@ import datetime as dt
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -18,6 +19,7 @@ from unittest import mock
 
 import carpage
 import common
+import ondemand
 import public
 import slides
 import voice
@@ -367,6 +369,135 @@ class WebServer(unittest.TestCase):
     def test_no_escape_from_episodes(self):
         self.assertEqual(self.get("/media/..%2Fcommon.py")[0], 404)
         self.assertEqual(self.get("/media/a.txt")[0], 404)
+
+
+# ---------- on demand ----------
+
+def fake_ondemand_grok(cfg, prompt, tools=None):
+    """Expert scans: each group finds the shared story (and one of its own); the merge joins them; writing
+    returns a two-story script."""
+    if prompt.startswith("You are scanning"):
+        group = tools[0]["allowed_x_handles"]
+        data = {"stories": [{"headline": "Big launch", "summary": "A lab launched a model.", "experts": group[:3],
+                             "posts": [STORY_POST % len(group)]},
+                            {"headline": "Small thing %d" % len(group), "summary": "Minor.", "experts": group[:1], "posts": []}]}
+        return "```json\n%s\n```" % json.dumps(data), [], {"x_posts_fetched": 40}
+    if prompt.startswith("Below are news stories"):
+        n = prompt.count("\n") - prompt.split("Stories:", 1)[1].count("\n") + 1
+        items = [l.split(".", 1)[0] for l in prompt.split("Stories:\n", 1)[1].splitlines()]
+        big = [int(i) for i, l in zip(items, prompt.split("Stories:\n", 1)[1].splitlines()) if "Big launch" in l]
+        rest = [[int(i)] for i, l in zip(items, prompt.split("Stories:\n", 1)[1].splitlines()) if "Big launch" not in l]
+        groups = [{"headline": "Big launch", "items": big}] + [{"headline": "Other", "items": r} for r in rest]
+        return "```json\n%s\n```" % json.dumps({"groups": groups}), [], {}
+    SENT_PROMPTS.append(prompt)
+    data = {"script": "Hello.\n[[STORY 1]]\nOne.\n[[STORY 2]]\nTwo.\n[[STORY 2]]\nAgain.",
+            "stories": [{"headline": "First", "credibility": "confirmed", "posts": [STORY_POST % 1]},
+                        {"headline": "Second", "credibility": "confirmed", "posts": []}]}
+    return "```json\n%s\n```" % json.dumps(data), [], {"x_posts_fetched": 20}
+
+
+class OnDemand(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="xradio-od-")
+        with open(os.path.join(common.HERE, "config.json")) as f:
+            self.cfg = json.load(f)
+        self.cfg["voice"] = {"engine": "grok", "voice_id": "leo"}
+        self.cfg["ondemand"]["topics"] = [{"id": "ai", "title": "The AI labs", "focus": "AI news",
+                                           "experts": ["a%d" % i for i in range(45)]}]
+        self.patches = [mock.patch.object(m, "EPISODES", self.tmp) for m in (ondemand, web)]
+        self.patches += [mock.patch.object(ondemand, k, os.path.join(self.tmp, v)) for k, v in
+                         (("SPEND", "spend.json"), ("JOBS", "jobs.json"), ("LOCK", "od.lock"))]
+        self.patches += [mock.patch.object(ondemand, "grok", fake_ondemand_grok), mock.patch.object(voice, "call", fake_call),
+                         mock.patch.object(slides, "post_data", fake_post),
+                         mock.patch.object(slides, "save_picture", lambda url, path: False),
+                         mock.patch.object(ondemand, "load_config", lambda: json.loads(json.dumps(self.cfg))),
+                         mock.patch.object(web, "load_config", lambda: json.loads(json.dumps(self.cfg))),
+                         mock.patch.object(ondemand, "load_env", lambda: None),
+                         mock.patch.dict(os.environ, {"XAI_API_KEY": "test"})]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        shutil.rmtree(self.tmp)
+
+    def test_experts_are_searched_20_at_a_time_and_rank_stories(self):
+        usage = {"posts": 0, "profiles": 0}
+        topic = self.cfg["ondemand"]["topics"][0]
+        with redirect_stdout(io.StringIO()):
+            found = ondemand.scan_experts(self.cfg, topic, "AI", "2026-11-23", "2026-11-25", usage)
+            ranked = ondemand.rank_stories(self.cfg, found, 5, usage)
+        self.assertEqual(usage["posts"], 3 * 40)  # 45 experts: groups of 20, 20 and 5
+        self.assertEqual(ranked[0]["headline"], "Big launch")
+        self.assertEqual(len(ranked[0]["experts"]), 9)  # 3 different experts from each group
+        self.assertTrue(all(len(r["experts"]) <= len(ranked[0]["experts"]) for r in ranked))
+
+    def test_topic_show_is_made_and_listed(self):
+        SENT_PROMPTS.clear()
+        with redirect_stdout(io.StringIO()):
+            ondemand.run_job("topic", ["ai"])
+        jobs = ondemand.read_json(ondemand.JOBS, [])
+        self.assertEqual(jobs[-1]["state"], "ready")
+        sid = jobs[-1]["show"]
+        self.assertTrue(re.fullmatch(r"xradio-\d{4}-\d\d-\d\d-od-t\d{6}", sid), sid)
+        self.assertEqual(common.split_episode(sid)[2:], ("od", sid.rsplit("-", 1)[1]))
+        show = web.read_show(sid)
+        self.assertEqual([st["n"] for st in show["stories"]], [0, 1, 2])  # the repeated marker was dropped
+        self.assertEqual(show["stories"][1]["segment"], "9 experts")
+        self.assertIn("Big launch (9 experts", SENT_PROMPTS[-1])
+        usd, shows = ondemand.spent_today()
+        self.assertEqual(shows, 1)
+        self.assertAlmostEqual(usd, round((3 * 40 + 20) * ondemand.PRICE_PER_POST + ondemand.EXTRA_PER_SHOW, 2))
+
+    def test_daily_limit_and_one_at_a_time(self):
+        self.assertIsNone(ondemand.can_start(self.cfg))
+        ondemand.write_json(ondemand.SPEND, {ondemand.today_key(): {"usd": 5.01, "shows": 3}})
+        self.assertIn("limit", ondemand.can_start(self.cfg))
+        ondemand.write_json(ondemand.SPEND, {})
+        ondemand.record_job("j1", state="making", started=dt.datetime.now().isoformat(timespec="seconds"))
+        self.assertIn("already", ondemand.can_start(self.cfg))
+        ondemand.record_job("j1", started=(dt.datetime.now() - dt.timedelta(minutes=30)).isoformat(timespec="seconds"))
+        self.assertIsNone(ondemand.can_start(self.cfg))  # a job silent for 30 minutes died
+        self.assertEqual(ondemand.recent_jobs()[0]["state"], "failed")
+
+    def test_deeper_uses_the_story(self):
+        with redirect_stdout(io.StringIO()):
+            ondemand.run_job("topic", ["ai"])
+            first = ondemand.read_json(ondemand.JOBS, [])[-1]["show"]
+            SENT_PROMPTS.clear()
+            real, later = dt.datetime, dt.datetime.now() + dt.timedelta(seconds=5)
+            with mock.patch.object(ondemand.dt, "datetime", mock.Mock(now=lambda: later, fromisoformat=real.fromisoformat)):
+                ondemand.run_job("deeper", [first, "2"])
+        self.assertIn("Story: Second", SENT_PROMPTS[-1])
+        last = ondemand.read_json(ondemand.JOBS, [])[-1]
+        self.assertTrue(web.read_show(last["show"])["title"].startswith("Deeper: Second"))
+
+    def test_start_show_checks_input_and_starts_one_job(self):
+        with mock.patch.object(web.subprocess, "Popen") as popen:
+            self.assertEqual(web.start_show({"kind": "ask", "text": "  "})[0], 400)
+            self.assertEqual(web.start_show({"kind": "topic", "topic": "nope"})[0], 400)
+            self.assertEqual(web.start_show({"kind": "deeper", "show": "../x", "n": 1})[0], 400)
+            code, reply = web.start_show({"kind": "ask", "text": "RV parks\nin Texas"})
+            self.assertEqual((code, reply["label"]), (200, "RV parks in Texas"))
+            self.assertEqual(popen.call_args[0][0][-2:], ["ask", "RV parks in Texas"])
+            self.assertEqual(web.start_show({"kind": "topic", "topic": "ai"})[0], 409)  # one at a time
+        state = web.ondemand_state()
+        self.assertEqual(state["topics"][0], {"id": "ai", "title": "The AI labs", "experts": 45})
+        self.assertEqual(state["jobs"][0]["state"], "making")
+
+    def test_a_failed_api_call_is_reported(self):
+        def broken(cfg, prompt, tools=None):
+            sys.exit("POST https://api.x.ai/v1/responses failed (500): oops")
+        with mock.patch.object(ondemand, "grok", broken), redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+            ondemand.run_job("ask", ["RV parks"])
+        job = ondemand.recent_jobs()[-1]
+        self.assertEqual(job["state"], "failed")
+        self.assertIn("failed (500)", job["error"])
+
+    def test_typed_topic_uses_matching_experts(self):
+        self.assertEqual(ondemand.match_topic(self.cfg, "what are the AI labs doing")["id"], "ai")
+        self.assertIsNone(ondemand.match_topic(self.cfg, "RV parks in Texas"))
 
 
 if __name__ == "__main__":

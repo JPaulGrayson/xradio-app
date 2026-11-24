@@ -184,7 +184,7 @@ def episode_base(now, ranking):
     return os.path.join(EPISODES, "%s-%s" % (edition_id(now), ranking))
 
 
-EPISODE_RE = re.compile(r"^((?:xradio|test)-(\d{4}-\d\d-\d\d)-(am|pm|yt))-([a-z]+)$")
+EPISODE_RE = re.compile(r"^((?:xradio|test)-(\d{4}-\d\d-\d\d)-(am|pm|yt|od))-([a-z][a-z0-9]*)$")
 
 
 def split_episode(name):

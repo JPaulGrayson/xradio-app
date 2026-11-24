@@ -235,3 +235,110 @@ ASSEMBLE_EXTRA = {
 }
 LAST_PART = "- the close should sign off for now; no other part follows this edition"
 CULTURE_NEXT = " and that Part 3, Culture Wars, comes next"
+
+
+# ---------- on demand (ondemand.py) ----------
+
+# One group of up to 20 expert accounts: what they posted about (the experts behind each story are what rank it).
+EXPERT_SCAN = """You are scanning a hand-picked group of expert X accounts for a radio show about {topic}.
+Focus: {focus}
+
+Use X search for posts by these accounts from {from_date} to now. List the distinct news stories or \
+developments they posted about (new announcements, results, launches, deals, events, disputes), not \
+general opinions, jokes or self-promotion. For each story, list every account in the group that posted \
+about it, with links to their posts.
+
+Reply with only a JSON object in a ```json fenced block, shaped like:
+{{"stories": [{{"headline": "at most 12 words", "summary": "one sentence: what happened", \
+"experts": ["handle", "..."], "posts": ["https://x.com/..."]}}]}}
+"""
+
+# Merge the stories found by different expert groups.
+EXPERT_MERGE = """Below are news stories found by scanning several groups of expert X accounts. The same \
+story often appears more than once in different words. Group the items that are about the same story \
+(the same event, announcement or result), and give each group a clear headline of at most 12 words.
+
+Reply with only a JSON object in a ```json fenced block, shaped like:
+{{"groups": [{{"headline": "...", "items": [1, 4, 7]}}]}}
+Every item number appears in exactly one group.
+
+Stories:
+{stories}
+"""
+
+# Write a short show from the expert-ranked stories.
+EXPERT_WRITE = """You are the researcher and writer for {show}, a radio show made on request for one listener \
+who is driving. This show is about {title}, made {when}.
+
+These are the stories the field's experts are posting about most, ranked by how many experts posted:
+{stories}
+
+Use X search to read the posts and their threads, check the facts, and add context. Cover the stories in \
+this order, giving more time to the ones more experts are talking about. When it helps, say who among the \
+experts is talking about a story and what they make of it, by name and in plain words. Skip any story \
+that turns out to be old news, unconfirmed rumor or not about {title}.
+
+{credibility}
+
+Write the script for a single host, about {words} words: open with one sentence naming the show and topic, \
+then go straight into the first story; close with one sentence on what to watch next.
+{style}
+
+{marks}
+
+Reply with only a JSON object in a ```json fenced block, shaped like:
+{{"script": "...", "stories": [{{"headline": "...", "sources": ["account name or post URL", "..."], \
+"posts": ["https://x.com/..."], "credibility": "...", "check": "one line on what the replies showed"}}]}}
+"""
+
+# A typed-in topic: all of X, plus the web for context.
+ASK_PROMPT = """You are the researcher and writer for {show}, a radio show made on request for one listener \
+who is driving. They asked for a show about: {topic}
+It is {when}.
+
+Use X search for posts from {from_date} to now, and web search for background, to find the 3 to 5 most \
+significant recent stories or developments on this topic. Prefer facts reported by more than one credible \
+account. If there is little news, say so briefly and explain the most useful recent developments instead.
+
+{credibility}
+
+Write the script for a single host, about {words} words: open with one sentence naming the show and topic, \
+then go straight into the first story; close with one sentence on what to watch next.
+{style}
+
+{marks}
+
+Reply with only a JSON object in a ```json fenced block, shaped like:
+{{"script": "...", "stories": [{{"headline": "...", "sources": ["account name or post URL", "..."], \
+"posts": ["https://x.com/..."], "credibility": "...", "check": "one line on what the replies showed"}}]}}
+"""
+
+# Going deeper on one story from an earlier show.
+DEEPER_PROMPT = """You are the researcher and writer for {show}. The listener, who is driving, heard this \
+story in an earlier show and asked to go deeper. It is {when}.
+
+Story: {headline}
+What the earlier show found: {check}
+Its sources: {sources}
+Its posts: {posts}
+
+Use X search (posts from {from_date} to now, and the threads of the posts above) and web search to explain it \
+in depth, in 2 to 4 parts:
+- the background: how this came about, the people and organizations involved, the key numbers
+- the latest: what is new, and what is confirmed versus claimed (say who claims what)
+- the arguments: the strongest case on each side, by named voices, with comparable airtime
+- what happens next: dates, decisions or results to watch
+Do not repeat the earlier show's summary; add what it had no time for.
+
+{credibility}
+
+Write the script for a single host, about {words} words: open with one sentence saying this is a deeper look \
+at the story, then go straight in; close with one sentence on what to watch next.
+{style}
+
+{marks} Treat each part as one story with its own [[STORY n]] marker and headline.
+
+Reply with only a JSON object in a ```json fenced block, shaped like:
+{{"script": "...", "stories": [{{"headline": "...", "sources": ["account name or post URL", "..."], \
+"posts": ["https://x.com/..."], "credibility": "...", "check": "one line on what is established"}}]}}
+"""

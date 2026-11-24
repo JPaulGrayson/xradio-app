@@ -128,6 +128,25 @@ a.show .t { color: var(--text); font-weight: 600; }
   .scroll { height: calc(4 * 50px + 4px); }
 }
 
+/* On demand (private page only): topic buttons and a typed topic above the lists; "Go deeper" up top. */
+#make { display: none; margin: 0 0 12px; }
+#make.on { display: block; }
+#make .chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#make .lbl { color: var(--accent); font-size: 16px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; margin-right: 4px; }
+.chip { height: 46px; padding: 0 16px; border-radius: 99px; background: #18212b; border: 1px solid var(--line); font-size: 17px; font-weight: 600; }
+.chip:active, .chip.go { background: var(--accent); color: #fff; border-color: var(--accent); }
+#askText { flex: 1; min-width: 200px; height: 46px; padding: 0 14px; border-radius: 99px; border: 1px solid var(--line);
+  background: #121a23; color: inherit; font: inherit; font-size: 17px; }
+#makeStatus { color: var(--muted); font-size: 16px; margin-top: 8px; min-height: 1.3em; }
+#deeper { margin-left: auto; height: 44px; padding: 0 16px; border-radius: 99px; background: rgba(24,33,43,.85);
+  border: 1px solid var(--line); color: var(--text); font-size: 17px; font-weight: 600; display: none; }
+#deeper.on { display: block; }
+#toast { position: fixed; left: 50%; top: 70px; transform: translateX(-50%); max-width: 90vw; background: #17324f;
+  border: 1px solid var(--accent); border-radius: 14px; padding: 12px 18px; font-size: 18px; display: none; z-index: 5; }
+#toast.on { display: block; }
+#list.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 760px) { #list.three { grid-template-columns: minmax(0, 1fr); } #deeper { height: 38px; font-size: 15px; } }
+
 #message { position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
   text-align: center; padding: 8vw; font-size: 26px; color: var(--muted); }
 #message.on { display: flex; }
@@ -139,7 +158,7 @@ a.show .t { color: var(--text); font-weight: 600; }
     <div class="layer" id="layerA"><div class="blur"></div><img alt=""></div>
     <div class="layer" id="layerB"><div class="blur"></div><img alt=""></div>
     <div id="card"><div class="seg"></div><div class="head"></div></div>
-    <div id="top"><b>XRadio</b><span id="showTitle"></span></div>
+    <div id="top"><b>XRadio</b><span id="showTitle"></span><button id="deeper">Go deeper</button></div>
     <div id="caption">
       <div class="row"><span class="seg" id="seg"></span><span class="tag" id="tag" hidden></span></div>
       <div class="head" id="head"></div>
@@ -160,13 +179,18 @@ a.show .t { color: var(--text); font-weight: 600; }
   </div>
 </div>
 <div class="drawer" id="stories"><div class="panel"><button class="close" aria-label="Close">✕</button><h2>In this show</h2><div id="storyList"></div></div></div>
-<div class="drawer" id="drawer"><div class="panel"><button class="close" aria-label="Close">✕</button><h2>Shows</h2><div id="list"></div>
+<div class="drawer" id="drawer"><div class="panel"><button class="close" aria-label="Close">✕</button><h2>Shows</h2>
+  <div id="make"><div class="chips"><span class="lbl">Make a show</span><span id="topicChips"></span></div>
+    <div class="chips" style="margin-top:8px"><input id="askText" maxlength="120" placeholder="Or type any topic" enterkeyhint="go"><button class="chip" id="askGo">Make it</button></div>
+    <div id="makeStatus"></div></div>
+  <div id="list"></div>
   <div class="links">
   <!-- private -->
   <a class="show" href="posts"><div class="t">Suggested posts for X</div><div class="d">for people in recent shows</div></a>
   <!-- /private -->
   </div>
 </div></div>
+<div id="toast"></div>
 <audio id="audio" preload="metadata"></audio>
 
 <script>
@@ -280,7 +304,10 @@ function play(i, at) {
 
 function renderList() {
   $("list").innerHTML = "";
-  [["On X", s => !s.audio.includes("-yt-")], ["On YouTube", s => s.audio.includes("-yt-")]].forEach(([name, belongs]) => {
+  const od = s => s.audio.includes("-od-"), yt = s => s.audio.includes("-yt-");
+  const cols = [["On X", s => !yt(s) && !od(s)], ["On YouTube", yt], ["On demand", od]].filter(([, b]) => shows.some(b));
+  $("list").classList.toggle("three", cols.length > 2);
+  cols.forEach(([name, belongs]) => {
     const mine = shows.map((s, i) => i).filter(i => belongs(shows[i]));
     if (!mine.length) return;
     const col = document.createElement("div"), box = document.createElement("div");
@@ -434,6 +461,7 @@ function update() {
     const tag = credibilityTag(st.credibility);
     $("tag").hidden = !tag || !st.n; $("tag").className = "tag " + tag; $("tag").textContent = st.credibility;
     const n = s.stories.filter(x => x.n).indexOf(st) + 1;
+    $("deeper").classList.toggle("on", ONDEMAND && !!st.n);
     $("storyLabel").textContent = st.n ? "Story " + n + " of " + (s.stories.length - (s.stories[0].n ? 0 : 1)) : "Opening";
     if ("mediaSession" in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({ title: st.n ? st.headline : s.title, artist: "XRadio", album: s.title });
@@ -504,7 +532,7 @@ audio.addEventListener("ended", () => {
   const s = shows[current]; store("pos:" + s.id);
   const next = shows[current + 1];
   // Each part runs straight into the next part of the same edition.
-  if (next && next.edition === s.edition) choose(current + 1, true);
+  if (next && next.edition === s.edition && !s.audio.includes("-od-")) choose(current + 1, true);
 });
 setInterval(() => { if (current >= 0 && !audio.paused) store("pos:" + shows[current].id, String(audio.currentTime)); }, 5000);
 if ("mediaSession" in navigator) {
@@ -513,6 +541,89 @@ if ("mediaSession" in navigator) {
   navigator.mediaSession.setActionHandler("nexttrack", () => jump(1));
   navigator.mediaSession.setActionHandler("previoustrack", () => jump(-1));
 }
+// ---------- on demand (private page only) ----------
+const ONDEMAND = LISTS[0] === "api/shows";
+let watching = null;  // timer while a show is being made
+
+function toast(text, ms) {
+  $("toast").textContent = text; $("toast").classList.add("on");
+  clearTimeout(toast.t); toast.t = setTimeout(() => $("toast").classList.remove("on"), ms || 6000);
+}
+
+async function onDemandState() {
+  const res = await fetch("api/ondemand", { cache: "no-store" });
+  return res.ok ? res.json() : null;
+}
+
+function showMakeStatus(st) {
+  const making = st.jobs.find(j => j.state === "making");
+  const left = Math.max(0, st.limit - st.spent);
+  $("makeStatus").textContent = making ? "Making \u201c" + making.label + "\u201d \u2026 a few minutes. Keep listening; it will appear under On demand."
+    : "About $" + left.toFixed(2) + " of today's $" + st.limit.toFixed(2) + " on-demand budget left.";
+}
+
+async function setUpMake() {
+  if (!ONDEMAND) return;
+  let st;
+  try { st = await onDemandState(); } catch (e) { return; }
+  if (!st) return;
+  $("make").classList.add("on");
+  $("topicChips").innerHTML = "";
+  st.topics.forEach(t => {
+    const b = document.createElement("button");
+    b.className = "chip"; b.textContent = t.title;
+    b.title = t.experts ? "Stories ranked by " + t.experts + " experts on X" : "";
+    b.onclick = () => make({ kind: "topic", topic: t.id }, b);
+    $("topicChips").appendChild(b);
+  });
+  showMakeStatus(st);
+  if (st.jobs.some(j => j.state === "making")) watch();
+}
+
+async function make(req, button) {
+  if (button) button.classList.add("go");
+  let reply, res;
+  try {
+    res = await fetch("api/make", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(req) });
+    reply = await res.json();
+  } catch (e) { reply = { error: "Can't reach XRadio right now." }; }
+  if (button) setTimeout(() => button.classList.remove("go"), 800);
+  if (!res || !res.ok) { toast(reply.error || "That didn't work."); $("makeStatus").textContent = reply.error || ""; return; }
+  closeMenus();
+  toast("Making \u201c" + reply.label + "\u201d. It takes a few minutes; it will appear under Shows \u2192 On demand.", 8000);
+  watch();
+}
+
+function watch() {
+  if (watching) return;
+  watching = setInterval(async () => {
+    let st;
+    try { st = await onDemandState(); } catch (e) { return; }
+    if (!st) return;
+    showMakeStatus(st);
+    if (st.jobs.some(j => j.state === "making")) return;
+    clearInterval(watching); watching = null;
+    const last = st.jobs[st.jobs.length - 1];
+    if (!last) return;
+    if (last.state === "failed") return toast("Couldn't make \u201c" + last.label + "\u201d: " + (last.error || "it stopped."), 10000);
+    let list;
+    try { list = await fetchShows(); } catch (e) { return; }
+    if (!list) return;
+    const playingId = current >= 0 ? shows[current].id : null;
+    shows = list;
+    if (playingId) current = shows.findIndex(s => s.id === playingId);
+    renderList();
+    toast("Ready: \u201c" + last.label + "\u201d. Open Shows \u2192 On demand to play it.", 12000);
+  }, 20000);
+}
+
+$("askGo").onclick = () => make({ kind: "ask", text: $("askText").value }, $("askGo"));
+$("askText").addEventListener("keydown", e => { if (e.key === "Enter") $("askGo").click(); });
+$("deeper").onclick = () => {
+  if (current < 0 || !story || !story.n) return;
+  make({ kind: "deeper", show: shows[current].id, n: story.n, headline: story.headline }, $("deeper"));
+};
+setUpMake();
 load();
 </script>
 </body>
