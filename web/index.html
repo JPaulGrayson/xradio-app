@@ -103,6 +103,7 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .drawer { position: fixed; inset: 0; background: rgba(0,0,0,.25); display: none; }
 .drawer.open { display: block; }
 .drawer .panel { position: absolute; right: 14px; bottom: 90px; width: min(980px, 96vw); background: #0f151c;
+  overflow-y: auto; overscroll-behavior: contain;
   border: 1px solid var(--line); border-radius: 16px; padding: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.6); }
 .drawer h2, .close, #stories { display: none !important; }
 #list { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
@@ -127,6 +128,8 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .links { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; }
 a.show { color: var(--muted); text-decoration: none; font-size: 15px; display: flex; gap: 8px; align-items: baseline; }
 a.show .t { color: var(--text); font-weight: 600; }
+/* Short windows: three rows per list, so more of the menu fits without scrolling. */
+@media (max-height: 760px) { .scroll { height: calc(3 * 50px + 4px); } }
 @media (max-width: 760px) {
   #list { grid-template-columns: minmax(0, 1fr); }
   .drawer .panel { right: 2vw; bottom: 80px; padding: 10px; }
@@ -352,10 +355,17 @@ function openMenu(id) {
   closeMenus();
   if (wasOpen) return;
   opened = current;
-  menu.querySelector(".panel").style.bottom = ($("bar").offsetHeight + 10) + "px";
+  // Never taller than the window: in a short or narrow window the menu scrolls inside itself.
+  const panel = menu.querySelector(".panel");
+  panel.style.bottom = ($("bar").offsetHeight + 10) + "px";
+  panel.style.maxHeight = Math.max(200, innerHeight - $("bar").offsetHeight - 20) + "px";
   menu.classList.add("open");
   renderList();
 }
+addEventListener("resize", () => document.querySelectorAll(".drawer.open .panel").forEach(p => {
+  p.style.bottom = ($("bar").offsetHeight + 10) + "px";
+  p.style.maxHeight = Math.max(200, innerHeight - $("bar").offsetHeight - 20) + "px";
+}));
 function closeMenus() { document.querySelectorAll(".drawer").forEach(d => d.classList.remove("open")); }
 
 function shortTitle(title) { return title.replace(/^Part \d+: /, "").replace(/, \d{4}/, ""); }
