@@ -1,7 +1,7 @@
 {
   "show_name": "XRadio",
   "listener_name": "Paul",
-  "target_minutes": 25,
+  "target_minutes": 29,
   "debate_minutes": 12,
   "words_per_minute": 165,
   "grok_model": "grok-4.7",
@@ -11,14 +11,14 @@
     "voice_id": "leo",
     "voice_name": "Grok Leo",
     "language": "en",
-    "speed": 1.2
+    "speed": 1.0
   },
   "backup_voice": {
     "engine": "grok",
     "voice_id": "leo",
-    "voice_name": "Grok Leo (20% faster)",
+    "voice_name": "Grok Leo",
     "language": "en",
-    "speed": 1.2
+    "speed": 1.0
   },
   "segments": [
     {
@@ -147,9 +147,9 @@
   "culture_voice": {
     "engine": "grok",
     "voice_id": "leo",
-    "voice_name": "Grok Leo (Part 3)",
+    "voice_name": "Grok Leo",
     "language": "en",
-    "speed": 1.2
+    "speed": 1.0
   },
   "culture_segments": [
     {
