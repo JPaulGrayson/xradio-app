@@ -131,11 +131,70 @@ def try_get(url, headers, waits=RETRY_WAITS, timeout=30):
 
 # ---------- Grok ----------
 
+# xAI list prices (USD per million tokens), checked Dec 5, 2026 at docs.x.ai/developers/pricing.
+# A request whose prompt reaches LONG_CONTEXT tokens pays double for ALL its tokens.
+PRICES = {"grok-4.7": (2.00, 0.50, 6.00), "grok-4.6": (2.00, 0.50, 6.00), "grok-4.5": (2.00, 0.30, 6.00),
+          "grok-4.3": (1.25, 0.20, 2.50), "grok-4.20-0309-non-reasoning": (1.25, 0.20, 2.50),
+          "grok-4.20-0309-reasoning": (1.25, 0.20, 2.50)}
+LONG_CONTEXT = 200000
+USAGE_LOG = os.path.join(EPISODES, "xai-usage.jsonl")
+
+
+def grok_model(cfg, tools):
+    """Searching uses "research_model", writing without tools uses "writing_model"; both fall back to
+    "grok_model", so deleting the two lines from config.json puts everything back on grok_model."""
+    return cfg.get("research_model" if tools else "writing_model") or cfg["grok_model"]
+
+
+def _tokens(u):
+    """(prompt, cached, output, reasoning) from a usage block in either the Responses or Chat style."""
+    prompt = u.get("input_tokens", u.get("prompt_tokens", 0)) or 0
+    cached = ((u.get("input_tokens_details") or u.get("prompt_tokens_details") or {}).get("cached_tokens") or 0)
+    output = u.get("output_tokens", u.get("completion_tokens", 0)) or 0
+    reasoning = ((u.get("output_tokens_details") or u.get("completion_tokens_details") or {}).get("reasoning_tokens")
+                 or u.get("reasoning_tokens") or 0)
+    return prompt, cached, output, reasoning
+
+
+def token_cost(model, u):
+    """Estimated token cost of one request from its usage block (search fees are counted separately)."""
+    inp, cached_rate, out = PRICES.get(model, PRICES["grok-4.7"])
+    prompt, cached, output, reasoning = _tokens(u)
+    # Responses-style output_tokens already include reasoning; Chat-style completion_tokens may not.
+    done = output if "output_tokens" in u else output + reasoning
+    cost = ((prompt - cached) * inp + cached * cached_rate + done * out) / 1e6
+    return cost * (2 if prompt >= LONG_CONTEXT else 1)
+
+
+def log_usage(model, tools, u):
+    """One line per request in episodes/xai-usage.jsonl: tokens, posts and estimated cost (no keys)."""
+    tool_use = u.get("server_side_tool_usage_details") or {}
+    prompt, cached, output, reasoning = _tokens(u)
+    row = {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "model": model, "tools": [t["type"] for t in tools or []],
+           "prompt": prompt, "cached": cached, "output": output, "reasoning": reasoning,
+           "posts": tool_use.get("x_posts_fetched", 0), "profiles": tool_use.get("x_users_fetched", 0)}
+    row["usd"] = round(token_cost(model, u) + row["posts"] * 0.005 + row["profiles"] * 0.010, 4)
+    if row["prompt"] >= LONG_CONTEXT:
+        print("  Note: this request reached %d prompt tokens (double-price tier)." % row["prompt"], flush=True)
+    try:
+        os.makedirs(EPISODES, exist_ok=True)
+        with open(USAGE_LOG, "a") as f:
+            f.write(json.dumps(row) + "\n")
+    except OSError:
+        pass  # the log is a nicety; never fail a show over it
+
+
 def grok(cfg, prompt, tools=None):
-    """One Grok request. Returns (text, cited URLs, server-side tool usage)."""
-    body = {"model": cfg["grok_model"], "input": [{"role": "user", "content": prompt}]}
+    """One Grok request (stateless: one user message, no earlier history).
+    With search tools, "max_turns" in config.json caps how many search rounds Grok may take; every round
+    re-sends everything found so far, so this is what keeps prompts short and X post fees down.
+    Returns (text, cited URLs, server-side tool usage)."""
+    model = grok_model(cfg, tools)
+    body = {"model": model, "input": [{"role": "user", "content": prompt}]}
     if tools:
         body["tools"] = tools
+        if cfg.get("max_turns"):
+            body["max_turns"] = cfg["max_turns"]
     raw = call("POST", XAI + "/responses", {
         "Content-Type": "application/json",
         "Authorization": "Bearer " + need_key("XAI_API_KEY"),
@@ -149,6 +208,7 @@ def grok(cfg, prompt, tools=None):
             if part.get("type") == "output_text":
                 text.append(part.get("text", ""))
                 urls += [a["url"] for a in part.get("annotations") or [] if a.get("url")]
+    log_usage(model, tools, resp.get("usage") or {})
     usage = (resp.get("usage") or {}).get("server_side_tool_usage_details") or {}
     return "\n".join(text).strip(), urls, usage
 

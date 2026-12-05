@@ -580,5 +580,64 @@ class OnDemand(unittest.TestCase):
         self.assertIsNone(ondemand.match_topic(self.cfg, "RV parks in Texas"))
 
 
+class GrokRequests(unittest.TestCase):
+    """Cheaper Grok: research and writing models, a cap on search rounds, and a usage log with no keys."""
+
+    def run_grok(self, cfg, tools):
+        sent = {}
+
+        def fake(method, url, headers, body=None, timeout=300):
+            sent.update(body)
+            return json.dumps({"output": [{"type": "message", "content": [{"type": "output_text", "text": "hi"}]}],
+                               "usage": {"input_tokens": 250000, "input_tokens_details": {"cached_tokens": 50000},
+                                         "output_tokens": 1000, "server_side_tool_usage_details": {"x_posts_fetched": 40}}}).encode()
+        log = os.path.join(self.tmp, "usage.jsonl")
+        with mock.patch.object(common, "call", fake), mock.patch.object(common, "USAGE_LOG", log), \
+                mock.patch.dict(os.environ, {"XAI_API_KEY": "xai-test-0000"}), redirect_stdout(io.StringIO()) as out:
+            text, _, usage = common.grok(cfg, "prompt", tools)
+        with open(log) as f:
+            row = json.loads(f.readlines()[-1])
+        return sent, row, usage, out.getvalue()
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def test_research_and_writing_models(self):
+        cfg = {"grok_model": "grok-4.7", "research_model": "grok-4.20-0309-non-reasoning",
+               "writing_model": "grok-4.3", "max_turns": 3}
+        sent, row, usage, out = self.run_grok(cfg, [{"type": "x_search"}])
+        self.assertEqual((sent["model"], sent["max_turns"]), ("grok-4.20-0309-non-reasoning", 3))
+        self.assertEqual(usage["x_posts_fetched"], 40)
+        self.assertIn("double-price", out)
+        # 200k fresh at $1.25 + 50k cached at $0.20 + 1k out at $2.50, doubled, plus 40 posts at half a cent
+        self.assertAlmostEqual(row["usd"], 2 * (0.25 + 0.01 + 0.0025) + 0.20, places=3)
+        self.assertNotIn("xai-test", json.dumps(row))
+        sent, row, _, _ = self.run_grok(cfg, None)
+        self.assertEqual(sent["model"], "grok-4.3")
+        self.assertNotIn("max_turns", sent)
+
+    def test_old_config_still_works(self):
+        sent, _, _, _ = self.run_grok({"grok_model": "grok-4.7"}, [{"type": "x_search"}])
+        self.assertEqual(sent["model"], "grok-4.7")
+        self.assertNotIn("max_turns", sent)
+
+    def test_afternoon_searches_only_today(self):
+        seen = []
+
+        def fake(cfg, prompt, tools=None):
+            seen.append(tools[0]["from_date"] if tools else None)
+            return '{"script": "x", "stories": []}', [], {}
+        cfg = {"show_name": "X", "target_minutes": 5, "words_per_minute": 150,
+               "segments": [{"title": "Top", "words": 100, "focus": "news", "handles": ["AP"]}]}
+        for hour, day in ((7, "2026-12-04"), (16, "2026-12-05")):
+            seen.clear()
+            with mock.patch.object(xradio, "grok", fake), redirect_stdout(io.StringIO()):
+                xradio.build_script(cfg, dt.datetime(2026, 12, 5, hour), "important")
+            self.assertEqual(seen[0], day)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1, argv=sys.argv[:1] + sys.argv[1:])

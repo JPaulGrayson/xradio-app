@@ -388,3 +388,10 @@ Stories:
 Script:
 {script}
 """
+
+
+# Added to every research request. Each extra search round re-sends everything found so far, and every post
+# read is billed, so a few well-aimed searches are cheaper and keep the prompt short.
+SEARCH_BUDGET = """
+Search budget: use at most {n} searches in all. Aim each one (specific keywords or accounts) instead of browsing, \
+and stop searching as soon as you have enough for the segment."""

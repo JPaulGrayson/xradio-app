@@ -5,6 +5,9 @@
   "debate_minutes": 12,
   "words_per_minute": 165,
   "grok_model": "grok-4.7",
+  "research_model": "grok-4.20-0309-non-reasoning",
+  "writing_model": "grok-4.20-0309-non-reasoning",
+  "max_turns": 3,
   "ranking": "important",
   "voice": {
     "engine": "grok",

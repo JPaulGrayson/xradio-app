@@ -115,7 +115,7 @@ def segment_request(cfg, seg, ranking, from_date, to_date, words, avoid, earlier
         prompt = spec["prompt"].format(
             show=cfg["show_name"], title=seg["title"], focus=seg["focus"], recap=lines(avoid) or "- (none)",
             from_date=from_date, words=words, credibility=prompts.CREDIBILITY, style=prompts.STYLE,
-            marks=prompts.STORY_MARKS)
+            marks=prompts.STORY_MARKS) + prompts.SEARCH_BUDGET.format(n=cfg.get("max_turns") or 3)
         return prompt, tools
     seg_ranking = seg.get("ranking") or ranking
     print("Researching: %s (%s) ..." % (seg["title"], seg_ranking), flush=True)
@@ -134,7 +134,7 @@ def segment_request(cfg, seg, ranking, from_date, to_date, words, avoid, earlier
         show=cfg["show_name"], title=seg["title"], focus=seg["focus"], pick=RANKINGS[seg_ranking]["pick"],
         credibility=prompts.CREDIBILITY, style=prompts.STYLE, from_date=from_date, words=words,
         marks=prompts.STORY_MARKS, earlier=(prompts.EARLIER_NOTE % lines(before) if before else "") + leads)
-    return prompt, tools
+    return prompt + prompts.SEARCH_BUDGET.format(n=cfg.get("max_turns") or 3), tools
 
 
 def build_script(cfg, now, ranking, recap=None, earlier=None):
@@ -143,7 +143,9 @@ def build_script(cfg, now, ranking, recap=None, earlier=None):
     Returns the script, the sources notes, posts read, cost, and every story in show order
     (story n of the show, as marked [[STORY n]] in the script, is stories[n - 1])."""
     today = now.date()
-    from_date = (today - dt.timedelta(days=1)).isoformat()
+    # X search dates are UTC days. The 7 AM show looks back to yesterday (about 31 hours); the 4 PM show only
+    # needs today (since 6 PM Central last night), because the morning show already covered the night before.
+    from_date = (today - dt.timedelta(days=0 if now.hour >= 12 else 1)).isoformat()
     to_date = (today + dt.timedelta(days=1)).isoformat()
     minutes = part_minutes(cfg, ranking)
     spec = OPINION_PARTS.get(ranking)
@@ -370,12 +372,13 @@ def cmd_keys():
         problems = [k for k in ("api_key_blocked", "api_key_disabled", "team_blocked") if info.get(k)]
         _, models = try_get(XAI + "/models", auth)
         ids = [m.get("id") for m in models.get("data", [])]
-        has_model = cfg["grok_model"] in ids
+        wanted = list(dict.fromkeys(m for m in (cfg["grok_model"], cfg.get("research_model"), cfg.get("writing_model")) if m))
+        missing = [m for m in wanted if m not in ids]
         print("  %-16s %s  works. Name: %s. %s %s" % (
             name, tail, info.get("name") or "(unnamed)",
             ("PROBLEM: " + ", ".join(problems) + ".") if problems else "Not blocked.",
-            ("Can use %s." % cfg["grok_model"]) if has_model
-            else "Cannot use %s (has: %s)." % (cfg["grok_model"], ", ".join(i for i in ids if i.startswith("grok"))[:200])))
+            ("Can use %s." % ", ".join(wanted)) if not missing
+            else "Cannot use %s (has: %s)." % (", ".join(missing), ", ".join(i for i in ids if i.startswith("grok"))[:200])))
 
     print("\nElevenLabs keys")
     for name, key in eleven:
