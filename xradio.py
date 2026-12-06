@@ -181,12 +181,37 @@ def build_script(cfg, now, ranking, recap=None, earlier=None):
         extra = prompts.LAST_PART  # no Part 2 this edition
     if ranking == "debate" and "culture" in program_parts(cfg, now):
         extra += prompts.CULTURE_NEXT
-    script, _, _ = grok(cfg, prompts.ASSEMBLE_PROMPT.format(
+    assemble = prompts.ASSEMBLE_PROMPT.format(
         show=cfg["show_name"], edition=RANKINGS[ranking]["label"], part=day_part(now), extra=extra,
         today=today.strftime("%A, %B %-d, %Y"), words=minutes * cfg["words_per_minute"],
-        segments="\n\n".join("[%s]\n%s" % (t, s) for t, s in parts), style=prompts.STYLE))
+        segments="\n\n".join("[%s]\n%s" % (t, s) for t, s in parts), style=prompts.STYLE)
+    script, _, _ = grok(cfg, assemble)
+    script = keep_story_markers(cfg, assemble, clean_markers(script, len(stories)), parts, len(stories))
     cost = posts * PRICE_PER_POST + profiles * PRICE_PER_PROFILE
-    return clean_markers(script, len(stories)), notes, posts, cost, stories
+    return script, notes, posts, cost, stories
+
+
+def markers_lost(script, count):
+    """True when the joined show kept fewer than half its [[STORY n]] lines. The editor may trim a story or
+    two, but on Dec 6, 2026 a cheaper model turned every marker into [[BREAK]], so the slideshow saw one story."""
+    return count > 1 and len(set(STORY_RE.findall(script))) < (count + 1) // 2
+
+
+def keep_story_markers(cfg, assemble, script, parts, count):
+    """If joining lost the story markers, join again on "grok_model"; if that loses them too, join the
+    segments as written (no opening or close, but every story keeps its marker)."""
+    if not markers_lost(script, count):
+        return script
+    print("The joined show lost its story markers; joining again with %s ..." % cfg["grok_model"], flush=True)
+    try:
+        again, _, _ = grok(dict(cfg, writing_model=cfg["grok_model"]), assemble)
+        again = clean_markers(again, count)
+        if not markers_lost(again, count):
+            return again
+    except Exception as e:  # noqa: BLE001 - the segments themselves are fine
+        print("Joining again failed (%s)" % e, flush=True)
+    print("Still no markers: using the segments as written", flush=True)
+    return clean_markers("\n\n[[BREAK]]\n\n".join(s for _, s in parts), count)
 
 
 def write_notes(path, heading, notes, script):

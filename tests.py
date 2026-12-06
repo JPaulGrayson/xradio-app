@@ -638,6 +638,29 @@ class GrokRequests(unittest.TestCase):
                 xradio.build_script(cfg, dt.datetime(2026, 12, 5, hour), "important")
             self.assertEqual(seen[0], day)
 
+    def test_joining_keeps_story_markers(self):
+        """Dec 6, 2026: the cheap model turned every [[STORY n]] into [[BREAK]]; join again, then fall back."""
+        seg = ('{"script": "[[STORY 1]]\\nOne.\\n[[STORY 2]]\\nTwo.", '
+               '"stories": [{"headline": "A"}, {"headline": "B"}]}')
+        cfg = {"show_name": "X", "target_minutes": 5, "words_per_minute": 150, "grok_model": "big",
+               "writing_model": "cheap",
+               "segments": [{"title": "Top", "words": 100, "focus": "news", "handles": ["AP"]},
+                            {"title": "World", "words": 100, "focus": "news", "handles": ["AP"]}]}
+        for big_keeps, want in ((True, "Hello [[STORY 1]] [[STORY 2]] [[STORY 3]] [[STORY 4]]"),
+                                (False, "[[STORY 1]]\nOne.\n[[STORY 2]]\nTwo.\n\n[[BREAK]]\n\n"
+                                        "[[STORY 3]]\nOne.\n[[STORY 4]]\nTwo.")):
+            def fake(c, prompt, tools=None):
+                if tools:
+                    return seg, [], {}
+                if c.get("writing_model") == "big" and big_keeps:
+                    return "Hello [[STORY 1]] [[STORY 2]] [[STORY 3]] [[STORY 4]]", [], {}
+                return "Hello [[BREAK]] one [[BREAK]] two [[STORY 1]]", [], {}
+            with mock.patch.object(xradio, "grok", fake), redirect_stdout(io.StringIO()):
+                script = xradio.build_script(cfg, dt.datetime(2026, 12, 6, 7), "important")[0]
+            self.assertEqual(script, want)
+        self.assertFalse(xradio.markers_lost("[[STORY 1]] [[STORY 3]]", 4))
+        self.assertTrue(xradio.markers_lost("[[STORY 1]]", 4))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=1, argv=sys.argv[:1] + sys.argv[1:])
